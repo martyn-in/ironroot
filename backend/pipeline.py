@@ -1,6 +1,6 @@
 """IronRoot static analysis pipeline orchestrator matching the 9-stage architecture flow.
 
-1. Input (main.py) -> 2. Extraction -> 3. Inventory -> 4. Parallel Security Scanning Modules
+1. Input (main.py) -> 2. Extraction -> 3. Inventory -> 4. Concurrent Security Scanning Modules
 -> 5. Consolidated Findings (SQLite) -> 6. Risk Prioritization -> 7. Remediation Guidance
 -> 8. Security Dashboard (API/UI) <- 9. Validation & Evaluation (validation.py)
 """
@@ -40,11 +40,15 @@ def default_scanners() -> list[BaseScanner]:
     ]
 
 
-def run_scanners_parallel(
+def run_scanners_concurrent(
     scanners: list[BaseScanner],
     context: ScanContext,
 ) -> tuple[list[Finding], list[str]]:
-    """Execute independent static scanner modules concurrently with per-stage fault isolation."""
+    """Run independent scanner modules concurrently via threads with per-module exception handling.
+
+    Note: Python threads share process memory (and GIL for pure Python bytecode), so this
+    catches Python exceptions per module rather than providing OS-level process/memory isolation.
+    """
     if not scanners:
         return [], []
 
@@ -108,14 +112,14 @@ def run_pipeline(scan_id: str, settings: Optional[Settings] = None) -> None:
         inventory = build_inventory(result.extracted_dir)
         replace_inventory_files(cfg.db_path, scan_id, inventory)
 
-        # 4. Parallel Security Scanning Modules
+        # 4. Concurrent Security Scanning Modules
         update_scan(
             cfg.db_path,
             scan_id,
             extracted_files_count=len(inventory),
             status="scanning",
             progress=55,
-            stage_message="Running security scanners in parallel...",
+            stage_message="Running security scanners concurrently...",
         )
         context = ScanContext(
             scan_id=scan_id,
@@ -124,7 +128,7 @@ def run_pipeline(scan_id: str, settings: Optional[Settings] = None) -> None:
             inventory=inventory,
             settings=cfg,
         )
-        raw_findings, failed_stages = run_scanners_parallel(default_scanners(), context)
+        raw_findings, failed_stages = run_scanners_concurrent(default_scanners(), context)
 
         # 5. Consolidated Findings (SQLite)
         update_scan(

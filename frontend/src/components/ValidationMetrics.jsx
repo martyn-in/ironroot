@@ -5,6 +5,13 @@ function formatRate(rate) {
   return `${(Number(rate) * 100).toFixed(1)}%`;
 }
 
+const ML_STRATEGY_LABELS = [
+  { key: "ml_isolation_forest", label: "Isolation Forest (ML)", highlight: true },
+  { key: "baseline_file_size", label: "Size-Only Baseline", highlight: false },
+  { key: "baseline_alphabetical", label: "Alphabetical Baseline", highlight: false },
+  { key: "baseline_random_expected", label: "Random Baseline (Exp.)", highlight: false },
+];
+
 export default function ValidationMetrics({ metrics, loading, error, onRefresh }) {
   const bench = metrics?.benchmark;
   const op = metrics?.operational;
@@ -26,7 +33,7 @@ export default function ValidationMetrics({ metrics, loading, error, onRefresh }
             )}
           </div>
           <p className="mt-0.5 text-xs text-slate-500">
-            Evaluated against the labeled firmware test set alongside live extraction telemetry.
+            Controlled labelled benchmark metrics alongside unlabelled operational telemetry.
           </p>
         </div>
         <button
@@ -73,7 +80,8 @@ export default function ValidationMetrics({ metrics, loading, error, onRefresh }
             </div>
             {bench && (
               <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
-                False positives (labeled): {bench.false_positive_count}
+                FP (labeled): {bench.false_positive_count} · TN (benign):{" "}
+                {bench.controlled_true_negatives}
               </div>
             )}
           </div>
@@ -82,11 +90,17 @@ export default function ValidationMetrics({ metrics, loading, error, onRefresh }
         <div className="glass-card overflow-hidden">
           <div className="h-1 w-full bg-gradient-to-r from-violet-400 to-fuchsia-400" />
           <div className="p-3.5">
-            <div className="text-[11px] font-medium text-slate-500">Precision TP / (TP + FP)</div>
+            <div className="text-[11px] font-medium text-slate-500">Precision / Controlled FPR</div>
             <div className="mt-1 font-mono text-xl font-bold text-slate-900 tabular-nums">
               {bench ? (bench.precision === "N/A" ? "N/A" : formatRate(bench.precision)) : "—"}
             </div>
-            <div className="mt-0.5 text-[11px] text-slate-500">Reports N/A if zero positives</div>
+            {bench && (
+              <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+                Benchmark FPR:{" "}
+                {bench.controlled_fpr === "N/A" ? "N/A" : formatRate(bench.controlled_fpr)} (
+                {bench.controlled_benign_units} benign units)
+              </div>
+            )}
           </div>
         </div>
 
@@ -108,25 +122,44 @@ export default function ValidationMetrics({ metrics, loading, error, onRefresh }
         </div>
       </div>
 
-      {ml && (
-        <div className="glass-inset mt-3.5 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs text-slate-600">
-          <span className="font-semibold text-slate-800">ML Triage Benchmark (Isolation Forest)</span>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] tabular-nums">
-            <span>
-              Outliers TP: <strong className="text-slate-900">{ml.outliers_flagged_tp}/{ml.labeled_outliers_total}</strong>
+      {ml?.comparison && (
+        <div className="glass-inset mt-4 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 px-3.5 py-2 text-xs">
+            <span className="font-semibold text-slate-800">
+              ML vs. Baseline Triage Comparison
             </span>
-            <span>
-              Benign FP: <strong className="text-slate-900">{ml.benign_peers_flagged_fp}</strong>
+            <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+              Same dataset: {ml.dataset.total_binaries} binaries ({ml.dataset.labeled_outliers}{" "}
+              outliers) · Budget k={ml.dataset.review_budget_k} (
+              {formatRate(ml.dataset.review_workload_fraction)})
             </span>
-            <span>
-              Precision:{" "}
-              <strong className="text-slate-900">
-                {ml.triage_precision === "N/A" ? "N/A" : formatRate(ml.triage_precision)}
-              </strong>
-            </span>
-            <span>
-              Review workload: <strong className="text-slate-900">{formatRate(ml.review_workload_fraction)}</strong>
-            </span>
+          </div>
+          <div className="grid grid-cols-1 divide-y divide-slate-200/60 sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
+            {ML_STRATEGY_LABELS.map(({ key, label, highlight }) => {
+              const row = ml.comparison[key];
+              if (!row) return null;
+              return (
+                <div
+                  key={key}
+                  className={`px-3.5 py-2.5 text-xs ${
+                    highlight ? "bg-indigo-50/60" : ""
+                  }`}
+                >
+                  <div
+                    className={`font-semibold ${
+                      highlight ? "text-indigo-800" : "text-slate-700"
+                    }`}
+                  >
+                    {label}
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[11px] text-slate-600 tabular-nums">
+                    <span>Recall@k: <strong className="text-slate-900">{formatRate(row.recall_at_k)}</strong></span>
+                    <span>Prec@k: <strong className="text-slate-900">{row.precision_at_k === "N/A" ? "N/A" : formatRate(row.precision_at_k)}</strong></span>
+                    <span>FPR@k: <strong className="text-slate-900">{row.controlled_fpr_at_k === "N/A" ? "N/A" : formatRate(row.controlled_fpr_at_k)}</strong></span>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

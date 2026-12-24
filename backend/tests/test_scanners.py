@@ -133,7 +133,11 @@ def test_stage4_startup_script_and_yara_indicators(tmp_path: Path) -> None:
     ctx = _make_context(tmp_path, root)
 
     bin_findings = BinaryAnalysisScanner().run(ctx)
-    assert any("telnetd" in f.evidence.lower() for f in bin_findings)
+    startup_hits = [f for f in bin_findings if "telnetd" in f.evidence.lower()]
+    assert len(startup_hits) == 1
+    assert "indicator" in startup_hits[0].evidence.lower()
+    assert "runtime state unverified" in startup_hits[0].evidence.lower()
+    assert "active debug" not in startup_hits[0].evidence.lower()
 
     yara_findings = YaraPatternScanner().run(ctx)
     assert any("Indicator_Suspicious_Telnet_Shell_Binding" in f.evidence for f in yara_findings)

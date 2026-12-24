@@ -101,53 +101,68 @@ def _make_finding_id(scan_id: str, rel_path: str) -> str:
     return f"fnd-ml-{digest}"
 
 
+def rank_binaries_by_anomaly(context: ScanContext) -> list[dict[str, object]]:
+    """Rank all non-empty binary files in context by unsupervised Isolation Forest anomaly score."""
+    root_resolved = context.extracted_dir.resolve()
+    rows: list[tuple[str, dict[str, object]]] = []
+
+    for item in context.inventory:
+        if item.file_type != "binary" or item.size == 0:
+            continue
+        full_path = (context.extracted_dir / item.relative_path).resolve()
+        if not full_path.is_relative_to(root_resolved) or not full_path.is_file():
+            continue
+        try:
+            feats = extract_binary_features(full_path)
+        except OSError:
+            continue
+        rows.append((item.relative_path, feats))
+
+    if len(rows) < _MIN_BINARIES:
+        return []
+
+    x_raw = [feats["vector"] for _path, feats in rows]
+    x_scaled = StandardScaler().fit_transform(x_raw)
+    contamination = min(0.15, max(0.05, 3.0 / len(rows)))
+
+    model = IsolationForest(
+        n_estimators=100,
+        contamination=contamination,
+        random_state=42,
+    )
+    preds = model.fit_predict(x_scaled)
+    normality = model.decision_function(x_scaled)
+
+    ranked: list[dict[str, object]] = []
+    for idx, (rel_path, feats) in enumerate(rows):
+        ranked.append(
+            {
+                "relative_path": rel_path,
+                "anomaly_score": round(-float(normality[idx]), 4),
+                "predicted_outlier": int(preds[idx]) == -1,
+                "features": feats,
+            }
+        )
+
+    ranked.sort(key=lambda entry: (-float(entry["anomaly_score"]), str(entry["relative_path"])))
+    return ranked
+
+
 class MLTriageScanner:
     """Assigns unsupervised Isolation Forest anomaly review priorities to firmware binaries."""
 
     name = "ml_triage"
 
     def run(self, context: ScanContext) -> list[Finding]:
-        root_resolved = context.extracted_dir.resolve()
-        rows: list[tuple[str, dict[str, object]]] = []
-
-        for item in context.inventory:
-            if item.file_type != "binary" or item.size == 0:
-                continue
-            full_path = (context.extracted_dir / item.relative_path).resolve()
-            if not full_path.is_relative_to(root_resolved) or not full_path.is_file():
-                continue
-            try:
-                feats = extract_binary_features(full_path)
-            except OSError:
-                continue
-            rows.append((item.relative_path, feats))
-
-        if len(rows) < _MIN_BINARIES:
-            return []
-
-        x_raw = [feats["vector"] for _path, feats in rows]
-        x_scaled = StandardScaler().fit_transform(x_raw)
-        contamination = min(0.15, max(0.05, 3.0 / len(rows)))
-
-        model = IsolationForest(
-            n_estimators=100,
-            contamination=contamination,
-            random_state=42,
-        )
-        preds = model.fit_predict(x_scaled)
-        normality = model.decision_function(x_scaled)
-
-        flagged: list[tuple[float, str, dict[str, object]]] = []
-        for idx, (rel_path, feats) in enumerate(rows):
-            if int(preds[idx]) == -1:
-                anomaly_score = round(-float(normality[idx]), 4)
-                flagged.append((anomaly_score, rel_path, feats))
-
-        flagged.sort(key=lambda entry: (-entry[0], entry[1]))
-        flagged = flagged[:_MAX_FLAGGED]
+        ranked = rank_binaries_by_anomaly(context)
+        flagged = [entry for entry in ranked if entry["predicted_outlier"]][:_MAX_FLAGGED]
 
         findings: list[Finding] = []
-        for score, rel_path, feats in flagged:
+        for entry in flagged:
+            score = float(entry["anomaly_score"])
+            rel_path = str(entry["relative_path"])
+            feats = entry["features"]
+            assert isinstance(feats, dict)
             review_label = "P2 - High" if score >= 0.08 else "P3 - Medium"
             findings.append(
                 Finding(

@@ -1,4 +1,4 @@
-"""Stage 4a: static ELF binary analysis (PyELFTools) and startup debug port checks."""
+"""Stage 4a: static ELF binary analysis (PyELFTools) and startup debug/shell service indicators."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def _make_finding_id(scan_id: str, rule_id: str, rel_path: str) -> str:
 
 
 class BinaryAnalysisScanner:
-    """Inspects ELF binaries via PyELFTools and checks startup scripts for debug listeners."""
+    """Inspects ELF binaries via PyELFTools and checks startup scripts for debug/shell service indicators."""
 
     name = "binary_analysis"
 
@@ -178,7 +178,10 @@ class BinaryAnalysisScanner:
                         severity="high",
                         confidence="high",
                         priority="P2",
-                        evidence=f"{rel_path}:{lineno}: Active debug/shell listener in startup script — {stripped[:120]}",
+                        evidence=(
+                            f"{rel_path}:{lineno}: Startup script debug/shell service indicator "
+                            f"(static config only, runtime state unverified) — {stripped[:120]}"
+                        ),
                         status="requires_review",
                         remediation=(
                             "Remove telnetd, gdbserver, and netcat listeners from production startup scripts "

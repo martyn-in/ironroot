@@ -15,7 +15,7 @@ from backend.database.repository import create_scan, get_scan
 from backend.inventory import build_inventory
 from backend.main import app
 from backend.models import Finding
-from backend.pipeline import run_pipeline, run_scanners_parallel
+from backend.pipeline import run_pipeline, run_scanners_concurrent
 from backend.scanners import ScanContext
 from backend.scanners.ml_triage import MLTriageScanner, extract_binary_features
 from backend.scanners.risk_scoring import (
@@ -25,7 +25,11 @@ from backend.scanners.risk_scoring import (
     RiskScoringEngine,
 )
 from backend.tests.test_extractor import build_squashfs_v4
-from backend.validation import compute_extraction_success_rate, compute_precision
+from backend.validation import (
+    compute_extraction_success_rate,
+    compute_fpr,
+    compute_precision,
+)
 
 
 def _make_elf64(num_sections: int, payload: bytes) -> bytes:
@@ -184,7 +188,7 @@ def test_stage6_risk_scoring_keeps_fields_separate_and_sorts() -> None:
     assert remediated[0].remediation == CATEGORY_REMEDIATIONS["secrets"]
 
 
-def test_parallel_scanner_execution_preserves_order(tmp_path: Path) -> None:
+def test_concurrent_scanner_execution_preserves_order(tmp_path: Path) -> None:
     class DummyScanner:
         def __init__(self, name: str, fid: str) -> None:
             self.name = name
@@ -212,7 +216,7 @@ def test_parallel_scanner_execution_preserves_order(tmp_path: Path) -> None:
         inventory=[],
         settings=Settings(data_dir=tmp_path / "d", db_path=tmp_path / "d" / "x.db"),
     )
-    out, failed = run_scanners_parallel(
+    out, failed = run_scanners_concurrent(
         [DummyScanner("a", "f-a"), DummyScanner("b", "f-b"), DummyScanner("c", "f-c")],
         ctx,
     )
@@ -305,6 +309,9 @@ def test_pipeline_unsupported_and_partial_states(tmp_path: Path, monkeypatch) ->
 def test_stage8_validation_helpers_and_endpoint(tmp_path: Path, monkeypatch) -> None:
     assert compute_precision(0, 0) == "N/A"
     assert compute_precision(9, 1) == 0.9
+    assert compute_fpr(0, 0) == "N/A"
+    assert compute_fpr(0, 10) == 0.0
+    assert compute_fpr(1, 9) == 0.1
     assert compute_extraction_success_rate(0, 0) == "N/A"
     assert compute_extraction_success_rate(3, 3) == 1.0
 
@@ -315,9 +322,11 @@ def test_stage8_validation_helpers_and_endpoint(tmp_path: Path, monkeypatch) -> 
         resp = client.get("/api/validation")
         assert resp.status_code == 200
         body = resp.json()
-        raw_text = json.dumps(body).lower()
-        assert "false_positive_rate" not in raw_text
-        assert "true_negatives" not in raw_text
+
+        # Unlabelled operational telemetry must NOT report FPR.
+        op = body["operational"]
+        assert "controlled_fpr" not in op
+        assert "false_positive_rate" not in op
 
         bench = body["benchmark"]
         assert bench["extraction_attempted"] == 3
@@ -325,11 +334,18 @@ def test_stage8_validation_helpers_and_endpoint(tmp_path: Path, monkeypatch) -> 
         assert bench["extraction_success_rate"] == 1.0
         assert bench["true_positive_count"] > 0
         assert isinstance(bench["precision"], float) and bench["precision"] >= 0.8
+        assert bench["controlled_benign_units"] == 3
+        assert bench["controlled_fpr"] == 0.0
         assert bench["scan_duration_seconds"] >= 0
         assert set(bench["architectures_verified"]) >= {"ARM", "MIPS", "x64"}
 
         ml_val = bench["ml_validation"]
-        assert ml_val["outliers_flagged_tp"] >= 1
-        assert ml_val["labeled_outliers_total"] == 1
-        assert "review_workload_fraction" in ml_val
-        assert "triage_precision" in ml_val
+        ds = ml_val["dataset"]
+        assert ds["total_binaries"] == 20
+        assert ds["labeled_outliers"] == 2
+        assert ds["review_budget_k"] == 2
+        comp = ml_val["comparison"]
+        ml_row = comp["ml_isolation_forest"]
+        assert ml_row["recall_at_k"] > comp["baseline_file_size"]["recall_at_k"]
+        assert ml_row["recall_at_k"] > comp["baseline_alphabetical"]["recall_at_k"]
+        assert ml_row["recall_at_k"] > comp["baseline_random_expected"]["recall_at_k"]

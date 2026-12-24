@@ -113,7 +113,7 @@ export default function ScanProgress({ scan }) {
             )}
             {scan.isolation_mode && scan.isolation_mode.startsWith("unisolated_") && (
               <span className="rounded-lg border border-amber-300/80 bg-amber-50/80 px-2.5 py-1 font-semibold text-amber-800">
-                Unisolated Dev Fallback
+                Unisolated Dev Mode (Host Process)
               </span>
             )}
             {scan.duration_seconds !== null && scan.duration_seconds !== undefined && (
@@ -137,6 +137,13 @@ export default function ScanProgress({ scan }) {
       </div>
 
       <p className="mt-2.5 text-sm font-medium text-slate-600">{scan.stage_message}</p>
+
+      {scan.isolation_mode && scan.isolation_mode.startsWith("unisolated_") && (
+        <div className="mt-3 rounded-xl border border-amber-300/80 bg-amber-500/10 px-3.5 py-2 text-xs font-medium text-amber-900">
+          Container isolation was not active for this scan (explicitly enabled unisolated
+          development mode).
+        </div>
+      )}
 
       {scan.error_message && (
         <div className="mt-3 rounded-xl border border-rose-300/75 bg-rose-500/10 px-3.5 py-2.5 text-sm font-medium text-rose-700">
