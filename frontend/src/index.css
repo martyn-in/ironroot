@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body {
+    min-height: 100%;
+    background-color: #f5f7fc;
+    background-image:
+      radial-gradient(at 12% 10%, rgba(186, 230, 253, 0.55) 0px, transparent 48%),
+      radial-gradient(at 88% 12%, rgba(221, 214, 254, 0.58) 0px, transparent 46%),
+      radial-gradient(at 78% 86%, rgba(254, 205, 211, 0.45) 0px, transparent 50%),
+      radial-gradient(at 18% 88%, rgba(167, 243, 208, 0.42) 0px, transparent 52%);
+    background-attachment: fixed;
+  }
+}
+
+@layer components {
+  .glass-panel {
+    @apply rounded-2xl border border-white/80 bg-white/68 backdrop-blur-xl;
+    box-shadow:
+      0 10px 34px rgba(15, 23, 42, 0.06),
+      0 2px 8px rgba(99, 102, 241, 0.04),
+      inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  }
+
+  .glass-card {
+    @apply rounded-xl border border-white/75 bg-white/58 backdrop-blur-lg transition;
+    box-shadow:
+      0 4px 16px rgba(15, 23, 42, 0.04),
+      inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  }
+
+  .glass-inset {
+    @apply rounded-xl border border-slate-200/75 bg-white/55 backdrop-blur-md;
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+
+  .glass-input {
+    @apply rounded-xl border border-slate-200/80 bg-white/75 text-slate-800 placeholder-slate-400 backdrop-blur-md transition focus:border-indigo-400 focus:outline-none focus:ring-4 focus:ring-indigo-500/15;
+    box-shadow:
+      0 1px 2px rgba(15, 23, 42, 0.03),
+      inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  }
+
+  .candy-btn {
+    @apply inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-indigo-500 via-sky-500 to-violet-500 font-semibold text-white transition duration-200 hover:-translate-y-0.5 hover:brightness-105 active:translate-y-0 disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50;
+    box-shadow:
+      0 8px 22px -6px rgba(99, 102, 241, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  }
+}
