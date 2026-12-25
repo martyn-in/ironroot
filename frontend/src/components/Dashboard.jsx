@@ -86,27 +86,34 @@ const STAGE_MAP = {
 const STAGE_ORDER = ["Secrets", "Config", "CVE", "Binary", "YARA", "ML"];
 
 const SEVERITY_COLORS = {
-  critical: "#F43F5E",
-  high: "#FB923C",
-  medium: "#6366F1",
-  low: "#38BDF8",
-  unknown: "#A78BFA",
+  critical: "#BE185D",
+  high: "#7C3AED",
+  medium: "#4338CA",
+  low: "#0EA5E9",
+  unknown: "#94A3C8",
+};
+
+const BAR_TOOLTIP_COLORS = {
+  critical: "#BE185D",
+  high: "#7C3AED",
+  medium: "#4338CA",
+  low_unknown: "#0EA5E9",
 };
 
 const SEVERITY_BADGE_CLASS = {
-  critical: "bg-[#FFE4E6]/90 text-[#9F1239] ring-1 ring-[#F43F5E]/40",
-  high: "bg-[#FFEDD5]/90 text-[#9A3412] ring-1 ring-[#FB923C]/45",
-  medium: "bg-[#E0E7FF]/90 text-[#312E81] ring-1 ring-[#6366F1]/35",
-  low: "bg-[#E0F2FE]/90 text-[#075985] ring-1 ring-[#38BDF8]/40",
-  unknown: "bg-[#EDE9FE]/90 text-[#5B21B6] ring-1 ring-[#A78BFA]/45",
+  critical: "bg-[#FCE7F3]/90 text-[#831843] ring-1 ring-[#BE185D]/35",
+  high: "bg-[#EDE9FE]/90 text-[#4C1D95] ring-1 ring-[#7C3AED]/35",
+  medium: "bg-[#E0E7FF]/90 text-[#1E1B4B] ring-1 ring-[#4338CA]/30",
+  low: "bg-[#E0F2FE]/90 text-[#075985] ring-1 ring-[#0EA5E9]/35",
+  unknown: "bg-[#EEF2FF]/90 text-[#3730A3] ring-1 ring-[#94A3C8]/45",
 };
 
 const SEVERITY_LEGEND = [
-  { key: "critical", label: "Critical", color: "#F43F5E", track: "#FFE4E6", desc: "Immediate exposure" },
-  { key: "high", label: "High", color: "#FB923C", track: "#FFEDD5", desc: "Serious weakness" },
-  { key: "medium", label: "Medium", color: "#6366F1", track: "#E0E7FF", desc: "Defense-in-depth" },
-  { key: "low", label: "Low", color: "#38BDF8", track: "#E0F2FE", desc: "Hardening note" },
-  { key: "unknown", label: "Unknown", color: "#A78BFA", track: "#EDE9FE", desc: "Unscored / ML signal" },
+  { key: "critical", label: "Critical", color: "#BE185D", track: "#FCE7F3", desc: "Immediate exposure" },
+  { key: "high", label: "High", color: "#7C3AED", track: "#EDE9FE", desc: "Serious weakness" },
+  { key: "medium", label: "Medium", color: "#4338CA", track: "#E0E7FF", desc: "Defense-in-depth" },
+  { key: "low", label: "Low", color: "#0EA5E9", track: "#E0F2FE", desc: "Hardening note" },
+  { key: "unknown", label: "Unknown", color: "#94A3C8", track: "#EEF2FF", desc: "Unscored / ML signal" },
 ];
 
 const STATUS_DISPLAY = {
@@ -262,33 +269,25 @@ function GlassCard({
   const cardRef = useRef(null);
 
   function handlePointerMove(e) {
-    if (e.pointerType !== "mouse") return;
+    if (!tilt || e.pointerType !== "mouse") return;
     const el = cardRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    el.style.setProperty("--mx", `${x.toFixed(1)}px`);
-    el.style.setProperty("--my", `${y.toFixed(1)}px`);
-    el.style.setProperty("--spotlight-o", "1");
-    if (tilt && rect.width > 0 && rect.height > 0) {
-      const px = x / rect.width - 0.5;
-      const py = y / rect.height - 0.5;
-      const rx = Math.max(-3, Math.min(3, -py * 6));
-      const ry = Math.max(-3, Math.min(3, px * 6));
-      el.style.setProperty("--rx", `${rx.toFixed(2)}deg`);
-      el.style.setProperty("--ry", `${ry.toFixed(2)}deg`);
-    }
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const px = (e.clientX - rect.left) / rect.width - 0.5;
+    const py = (e.clientY - rect.top) / rect.height - 0.5;
+    const rx = Math.max(-3, Math.min(3, -py * 6));
+    const ry = Math.max(-3, Math.min(3, px * 6));
+    el.style.setProperty("--rx", `${rx.toFixed(2)}deg`);
+    el.style.setProperty("--ry", `${ry.toFixed(2)}deg`);
   }
 
   function handlePointerLeave() {
+    if (!tilt) return;
     const el = cardRef.current;
     if (!el) return;
-    el.style.setProperty("--spotlight-o", "0");
-    if (tilt) {
-      el.style.setProperty("--rx", "0deg");
-      el.style.setProperty("--ry", "0deg");
-    }
+    el.style.setProperty("--rx", "0deg");
+    el.style.setProperty("--ry", "0deg");
   }
 
   const baseClass = variant === "dark" ? "glass-dark-prism" : "glass-panel";
@@ -296,8 +295,8 @@ function GlassCard({
   return (
     <Tag
       ref={cardRef}
-      onPointerMove={handlePointerMove}
-      onPointerLeave={handlePointerLeave}
+      onPointerMove={tilt ? handlePointerMove : undefined}
+      onPointerLeave={tilt ? handlePointerLeave : undefined}
       className={`${baseClass} glass-interactive ${className}`}
       {...rest}
     >
@@ -307,45 +306,8 @@ function GlassCard({
 }
 
 function AmbientGlassBackdrop() {
-  const glowRef = useRef(null);
-
-  useEffect(() => {
-    let rafId = null;
-    let targetX = window.innerWidth * 0.5;
-    let targetY = window.innerHeight * 0.35;
-
-    function onMove(e) {
-      if (e.pointerType !== "mouse") return;
-      targetX = e.clientX;
-      targetY = e.clientY;
-      if (rafId !== null) return;
-      rafId = requestAnimationFrame(() => {
-        if (glowRef.current) {
-          glowRef.current.style.transform = `translate3d(${targetX - 260}px, ${targetY - 260}px, 0)`;
-        }
-        rafId = null;
-      });
-    }
-
-    window.addEventListener("pointermove", onMove, { passive: true });
-    return () => {
-      window.removeEventListener("pointermove", onMove);
-      if (rafId !== null) cancelAnimationFrame(rafId);
-    };
-  }, []);
-
   return (
     <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-      {/* Live cursor-following dual-tone Aurora light gliding behind the 1%-fill glass */}
-      <div
-        ref={glowRef}
-        className="absolute left-0 top-0 h-[540px] w-[540px] rounded-full blur-3xl transition-opacity duration-300 will-change-transform"
-        style={{
-          background:
-            "radial-gradient(circle, rgba(124, 58, 237, 0.24) 0%, rgba(6, 182, 212, 0.26) 44%, transparent 72%)",
-          transform: "translate3d(calc(50vw - 270px), calc(30vh - 270px), 0)",
-        }}
-      />
       <div
         className="ambient-orb-a absolute -left-28 top-6 h-[480px] w-[480px] rounded-full blur-3xl"
         style={{ background: "radial-gradient(circle, rgba(79, 70, 229, 0.30) 0%, rgba(124, 58, 237, 0.16) 48%, transparent 74%)" }}
@@ -457,7 +419,10 @@ function StageChartTooltip({ active, payload, label }) {
         {payload.map((entry) => (
           <div key={entry.dataKey} className="flex items-center justify-between gap-4 tabular-nums">
             <span className="inline-flex items-center gap-1.5 text-[#433878]">
-              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: entry.color }} />
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: BAR_TOOLTIP_COLORS[entry.dataKey] || "#4338CA" }}
+              />
               {entry.name}
             </span>
             <span className="font-mono font-bold text-[#1A1744]">{entry.value}</span>
@@ -537,10 +502,10 @@ function SeverityDistributionCard({ counts, activeSeverity, onToggleSeverity }) 
   const total = (counts.critical || 0) + (counts.high || 0) + (counts.medium || 0) + lowUnknown;
 
   const rings = [
-    { key: "low_unknown", filterKey: "unknown", label: "Low / Unknown", count: lowUnknown, color: "#A78BFA", track: "#EDE9FE", radius: 88, stroke: 15 },
-    { key: "medium", filterKey: "medium", label: "Medium", count: counts.medium || 0, color: "#6366F1", track: "#E0E7FF", radius: 68, stroke: 15 },
-    { key: "high", filterKey: "high", label: "High", count: counts.high || 0, color: "#FB923C", track: "#FFEDD5", radius: 48, stroke: 15 },
-    { key: "critical", filterKey: "critical", label: "Critical", count: counts.critical || 0, color: "#F43F5E", track: "#FFE4E6", radius: 28, stroke: 15 },
+    { key: "low_unknown", filterKey: "unknown", label: "Low / Unknown", count: lowUnknown, color: "#0EA5E9", track: "#E0F2FE", radius: 88, stroke: 15 },
+    { key: "medium", filterKey: "medium", label: "Medium", count: counts.medium || 0, color: "#4338CA", track: "#E0E7FF", radius: 68, stroke: 15 },
+    { key: "high", filterKey: "high", label: "High", count: counts.high || 0, color: "#7C3AED", track: "#EDE9FE", radius: 48, stroke: 15 },
+    { key: "critical", filterKey: "critical", label: "Critical", count: counts.critical || 0, color: "#BE185D", track: "#FCE7F3", radius: 28, stroke: 15 },
   ];
 
   const isRingActive = (ring) => {
@@ -1679,11 +1644,11 @@ export default function Dashboard() {
   const stDisplay = STATUS_DISPLAY[scan?.status] || STATUS_DISPLAY.queued;
   const invTotal = scan?.inventory_summary?.total ?? 0;
   const invSegments = [
-    { label: "Bin", full: "Binaries", count: scan?.inventory_summary?.binary ?? 0, color: "#1A1744" },
-    { label: "Cfg", full: "Config / Text", count: scan?.inventory_summary?.config_text ?? 0, color: "#4F46E5" },
+    { label: "Bin", full: "Binaries", count: scan?.inventory_summary?.binary ?? 0, color: "#1E1B4B" },
+    { label: "Cfg", full: "Config / Text", count: scan?.inventory_summary?.config_text ?? 0, color: "#4338CA" },
     { label: "Lib", full: "Libraries", count: scan?.inventory_summary?.library ?? 0, color: "#7C3AED" },
-    { label: "Web", full: "Web Resources", count: scan?.inventory_summary?.web_resource ?? 0, color: "#06B6D4" },
-    { label: "Other", full: "Other Files", count: scan?.inventory_summary?.other ?? 0, color: "#A5B4FC" },
+    { label: "Web", full: "Web Resources", count: scan?.inventory_summary?.web_resource ?? 0, color: "#0EA5E9" },
+    { label: "Other", full: "Other Files", count: scan?.inventory_summary?.other ?? 0, color: "#C7D2FE" },
   ];
   const activeInvSeg = invSegments.find((s) => s.label === hoveredInvLabel) || null;
 
@@ -1990,21 +1955,21 @@ export default function Dashboard() {
                     <button
                       type="button"
                       onClick={() => jumpToSeverity("critical")}
-                      className="rounded-full bg-[#FFE4E6]/90 px-2.5 py-0.5 text-[11px] font-bold text-[#9F1239] ring-1 ring-[#F43F5E]/50 transition hover:scale-105 tabular-nums"
+                      className="rounded-full bg-[#FCE7F3]/90 px-2.5 py-0.5 text-[11px] font-bold text-[#831843] ring-1 ring-[#BE185D]/35 transition hover:scale-105 tabular-nums"
                     >
                       {severityCounts.critical || 0} Critical
                     </button>
                     <button
                       type="button"
                       onClick={() => jumpToSeverity("high")}
-                      className="rounded-full bg-[#FFEDD5]/90 px-2.5 py-0.5 text-[11px] font-bold text-[#9A3412] ring-1 ring-[#FB923C]/50 transition hover:scale-105 tabular-nums"
+                      className="rounded-full bg-[#EDE9FE]/90 px-2.5 py-0.5 text-[11px] font-bold text-[#4C1D95] ring-1 ring-[#7C3AED]/35 transition hover:scale-105 tabular-nums"
                     >
                       {severityCounts.high || 0} High
                     </button>
                     <button
                       type="button"
                       onClick={() => jumpToSeverity("medium")}
-                      className="rounded-full bg-[#E0E7FF]/85 px-2.5 py-0.5 text-[11px] font-bold text-[#1A1744] ring-1 ring-[#433878]/25 transition hover:scale-105 tabular-nums"
+                      className="rounded-full bg-[#E0E7FF]/90 px-2.5 py-0.5 text-[11px] font-bold text-[#1E1B4B] ring-1 ring-[#4338CA]/30 transition hover:scale-105 tabular-nums"
                     >
                       {severityCounts.medium || 0} Med
                     </button>
@@ -2034,6 +1999,12 @@ export default function Dashboard() {
                 <div className="relative h-[88px] w-[88px] shrink-0">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
+                      <defs>
+                        <linearGradient id="donutAuroraGrad" x1="0" y1="0" x2="1" y2="1">
+                          <stop offset="0%" stopColor="#38BDF8" />
+                          <stop offset="100%" stopColor="#C4B5FD" />
+                        </linearGradient>
+                      </defs>
                       <Pie
                         data={extractionRateData}
                         dataKey="value"
@@ -2043,8 +2014,8 @@ export default function Dashboard() {
                         endAngle={-270}
                         stroke="none"
                       >
-                        <Cell fill="#38BDF8" />
-                        <Cell fill="rgba(255,255,255,0.16)" />
+                        <Cell fill="url(#donutAuroraGrad)" />
+                        <Cell fill="rgba(224,231,255,0.16)" />
                       </Pie>
                     </PieChart>
                   </ResponsiveContainer>
@@ -2192,10 +2163,10 @@ export default function Dashboard() {
                       </div>
                       <div className="glass-inset flex flex-wrap items-center gap-3 rounded-xl px-3 py-1.5 text-[10px] font-semibold text-[#1A1744]">
                         {[
-                          { label: "Critical", color: "#F43F5E" },
-                          { label: "High", color: "#FB923C" },
-                          { label: "Medium", color: "#6366F1" },
-                          { label: "Low / Unk", color: "#38BDF8" },
+                          { label: "Critical", color: "#BE185D" },
+                          { label: "High", color: "#7C3AED" },
+                          { label: "Medium", color: "#4338CA" },
+                          { label: "Low / Unk", color: "#0EA5E9" },
                         ].map((item) => (
                           <span key={item.label} className="inline-flex items-center gap-1.5">
                             <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: item.color }} />
@@ -2214,14 +2185,32 @@ export default function Dashboard() {
                           onClick={handleStageBarClick}
                           style={{ cursor: "pointer" }}
                         >
+                          <defs>
+                            <linearGradient id="barGradCritical" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor="#E11D74" />
+                              <stop offset="100%" stopColor="#BE185D" />
+                            </linearGradient>
+                            <linearGradient id="barGradHigh" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor="#9333EA" />
+                              <stop offset="100%" stopColor="#7C3AED" />
+                            </linearGradient>
+                            <linearGradient id="barGradMedium" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor="#6366F1" />
+                              <stop offset="100%" stopColor="#4338CA" />
+                            </linearGradient>
+                            <linearGradient id="barGradLow" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor="#38BDF8" />
+                              <stop offset="100%" stopColor="#0284C7" />
+                            </linearGradient>
+                          </defs>
                           <CartesianGrid stroke="rgba(79,70,229,0.14)" strokeDasharray="3 3" vertical={false} />
                           <XAxis dataKey="stage" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: "#1A1744", fontWeight: 700 }} />
                           <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: "#433878" }} />
                           <Tooltip cursor={{ fill: "rgba(224,231,255,0.38)" }} content={<StageChartTooltip />} />
-                          <Bar dataKey="critical" stackId="s" name="Critical" fill={SEVERITY_COLORS.critical} isAnimationActive={false} shape={<AnimatedBarShape />} />
-                          <Bar dataKey="high" stackId="s" name="High" fill={SEVERITY_COLORS.high} isAnimationActive={false} shape={<AnimatedBarShape />} />
-                          <Bar dataKey="medium" stackId="s" name="Medium" fill={SEVERITY_COLORS.medium} isAnimationActive={false} shape={<AnimatedBarShape />} />
-                          <Bar dataKey="low_unknown" stackId="s" name="Low / Unknown" fill={SEVERITY_COLORS.low} radius={[6, 6, 0, 0]} isAnimationActive={false} shape={<AnimatedBarShape />} />
+                          <Bar dataKey="critical" stackId="s" name="Critical" fill="url(#barGradCritical)" isAnimationActive={false} shape={<AnimatedBarShape />} />
+                          <Bar dataKey="high" stackId="s" name="High" fill="url(#barGradHigh)" isAnimationActive={false} shape={<AnimatedBarShape />} />
+                          <Bar dataKey="medium" stackId="s" name="Medium" fill="url(#barGradMedium)" isAnimationActive={false} shape={<AnimatedBarShape />} />
+                          <Bar dataKey="low_unknown" stackId="s" name="Low / Unknown" fill="url(#barGradLow)" radius={[6, 6, 0, 0]} isAnimationActive={false} shape={<AnimatedBarShape />} />
                         </BarChart>
                       </ResponsiveContainer>
                     </div>
