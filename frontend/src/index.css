@@ -5,11 +5,50 @@
   body {
     min-height: 100%;
     background-color: #F9F9FA;
+    background-image:
+      radial-gradient(at 8% 4%, rgba(207, 227, 235, 0.72) 0px, transparent 48%),
+      radial-gradient(at 92% 10%, rgba(253, 240, 227, 0.65) 0px, transparent 44%),
+      radial-gradient(at 78% 88%, rgba(207, 227, 235, 0.58) 0px, transparent 50%),
+      radial-gradient(at 14% 85%, rgba(251, 234, 232, 0.48) 0px, transparent 44%);
+    background-attachment: fixed;
     color: #003441;
-    font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  .font-mono,
+  code,
+  pre {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  .glass-surface {
+    background-color: rgba(255, 255, 255, 0.72);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    box-shadow:
+      0 8px 30px rgba(0, 52, 65, 0.06),
+      0 0 0 1px rgba(207, 227, 235, 0.75);
+  }
+
+  .glass-subtle {
+    background-color: rgba(249, 249, 250, 0.68);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(207, 227, 235, 0.78);
+  }
+
+  .glass-dark {
+    background-color: rgba(0, 52, 65, 0.92);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(207, 227, 235, 0.25);
+    box-shadow: 0 12px 32px rgba(0, 52, 65, 0.16);
   }
 }

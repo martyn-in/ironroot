@@ -118,6 +118,8 @@ def compute_operational_metrics(db_path: Path) -> dict[str, object]:
             "extraction_attempted": 0,
             "extraction_succeeded": 0,
             "extraction_success_rate": "N/A",
+            "scans_completed": 0,
+            "total_findings": 0,
             "duration_stats": _duration_summary([]),
             "archive_metrics": _empty_archive_metrics(),
             "methodology_note": (
@@ -137,6 +139,14 @@ def compute_operational_metrics(db_path: Path) -> dict[str, object]:
         ).fetchone()
         attempted = int(counts["attempted"]) if counts else 0
         succeeded = int(counts["succeeded"]) if counts else 0
+
+        completed_row = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM scans WHERE status IN ('completed', 'partial')"
+        ).fetchone()
+        scans_completed = int(completed_row["cnt"]) if completed_row else 0
+
+        findings_row = conn.execute("SELECT COUNT(*) AS cnt FROM findings").fetchone()
+        total_findings = int(findings_row["cnt"]) if findings_row else 0
 
         dur = conn.execute(
             """
@@ -253,6 +263,8 @@ def compute_operational_metrics(db_path: Path) -> dict[str, object]:
         "extraction_attempted": attempted,
         "extraction_succeeded": succeeded,
         "extraction_success_rate": compute_extraction_success_rate(succeeded, attempted),
+        "scans_completed": scans_completed,
+        "total_findings": total_findings,
         "duration_stats": {
             "count": cnt,
             "average_seconds": round(float(dur["avg_s"]), 3) if dur and dur["avg_s"] is not None else None,

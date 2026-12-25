@@ -113,21 +113,6 @@ const STATUS_DISPLAY = {
   failed: { label: "Failed", pill: "bg-[#FBEAE8] text-[#8C3B35]", dot: "bg-[#E8A5A0]" },
 };
 
-const HOW_IT_WORKS_STEPS = [
-  { num: "01", title: "Intake & SHA-256 Hashing", desc: "Validates extension & magic bytes; preserves original upload hash." },
-  { num: "02", title: "Isolated Static Extraction", desc: "Unpacks SquashFS, JFFS2, CPIO, gzip, and vendor archives safely." },
-  { num: "03", title: "File Inventory & Typing", desc: "Classifies binaries, configs, libraries, and web resources with hashes." },
-  { num: "04", title: "5 Security Scanners", desc: "Secrets/Config, CVE DB, ELF/ARM/MIPS, YARA indicators & ML triage." },
-  { num: "05", title: "Risk Scorecard & Checklists", desc: "Keeps severity, confidence & priority separate with fix verification." },
-];
-
-const REACTION_OPTIONS = [
-  { id: "happy", emoji: "😊", label: "Looks great" },
-  { id: "neutral", emoji: "😐", label: "Okay" },
-  { id: "concerned", emoji: "😟", label: "Needs work" },
-  { id: "party", emoji: "🎉", label: "Ship it" },
-];
-
 /* -------------------------------------------------------------------------- */
 /* Helpers & Reusable Primitives                                              */
 /* -------------------------------------------------------------------------- */
@@ -389,7 +374,7 @@ function SeverityDistributionCard({ counts, activeSeverity, onToggleSeverity }) 
   const centerCaption = activeSeverity ? activeSeverity : "Total";
 
   return (
-    <div className="flex h-full flex-col rounded-2xl border border-[#CFE3EB] bg-white p-6 shadow-[0_1px_2px_rgba(0,52,65,0.04)]">
+    <div className="glass-surface flex h-full flex-col rounded-2xl p-6">
       <div className="flex items-start justify-between gap-2">
         <div>
           <Eyebrow>Severity Distribution</Eyebrow>
@@ -506,17 +491,15 @@ function SeverityDistributionCard({ counts, activeSeverity, onToggleSeverity }) 
 }
 
 /* -------------------------------------------------------------------------- */
-/* Pre-Scan Intake Hero (Upload Card + Visual Architecture Guide)             */
+/* Pre-Scan Intake Hero (Centered Frosted Glass Upload Card)                  */
 /* -------------------------------------------------------------------------- */
 
-function PreScanIntake({ onUpload, isSubmitting, uploadStage, health }) {
+function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
   const inputRef = useRef(null);
   const [selectedFile, setSelectedFile] = useState(null);
   const [deviceInfo, setDeviceInfo] = useState("");
   const [dragActive, setDragActive] = useState(false);
   const [error, setError] = useState("");
-
-  const caps = health?.extractor_capabilities;
 
   function pickFile(file) {
     if (!file) return;
@@ -549,15 +532,14 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage, health }) {
   }
 
   return (
-    <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-      {/* Left: Upload Form */}
+    <section className="mx-auto max-w-3xl">
       <form
         onSubmit={handleSubmit}
-        className="flex flex-col justify-between rounded-2xl border border-[#CFE3EB] bg-white p-6 shadow-[0_1px_2px_rgba(0,52,65,0.04)] sm:p-8 lg:col-span-7"
+        className="glass-surface flex flex-col justify-between rounded-2xl p-6 sm:p-8"
       >
         <div>
-          <Eyebrow>Step 1 · Upload Target</Eyebrow>
-          <h2 className="mt-1.5 text-2xl font-bold tracking-tight text-[#003441]">
+          <Eyebrow>Upload Target</Eyebrow>
+          <h2 className="mt-1.5 text-2xl font-extrabold tracking-tight text-[#003441]">
             Analyze Router Firmware Statically
           </h2>
           <p className="mt-1.5 text-sm leading-relaxed text-[#0F4C5C]/80">
@@ -569,10 +551,10 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage, health }) {
             onDragLeave={() => setDragActive(false)}
             onDrop={(e) => { e.preventDefault(); setDragActive(false); pickFile(e.dataTransfer?.files?.[0]); }}
             onClick={() => inputRef.current?.click()}
-            className={`mt-6 cursor-pointer rounded-2xl border-2 border-dashed p-9 text-center transition ${
+            className={`mt-6 cursor-pointer rounded-2xl border-2 border-dashed p-10 text-center transition ${
               dragActive
-                ? "border-[#0F4C5C] bg-[#CFE3EB]/45"
-                : "border-[#CFE3EB] bg-[#F9F9FA] hover:border-[#0F4C5C]/65 hover:bg-[#CFE3EB]/20"
+                ? "border-[#0F4C5C] bg-[#CFE3EB]/50"
+                : "border-[#CFE3EB] bg-white/50 hover:border-[#0F4C5C]/65 hover:bg-[#CFE3EB]/25"
             }`}
           >
             <input
@@ -583,7 +565,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage, health }) {
               onChange={(e) => pickFile(e.target.files?.[0])}
             />
 
-            <div className="mx-auto mb-3.5 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#003441] text-white">
+            <div className="mx-auto mb-3.5 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#003441] text-white shadow-sm">
               <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 16V4m0 0l-4 4m4-4l4 4" />
                 <path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
@@ -617,25 +599,25 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage, health }) {
 
           {/* Explicit 2-row Format Legend */}
           <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <div className="rounded-xl bg-[#F9F9FA] p-3 ring-1 ring-[#CFE3EB]/80">
+            <div className="glass-subtle rounded-xl p-3">
               <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
                 Direct Firmware
               </div>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {FIRMWARE_EXT.map((ext) => (
-                  <span key={ext} className="rounded-full bg-white px-2 py-0.5 font-mono text-[10px] font-semibold text-[#003441] ring-1 ring-[#CFE3EB]">
+                  <span key={ext} className="rounded-full bg-white/85 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#003441] ring-1 ring-[#CFE3EB]">
                     {ext}
                   </span>
                 ))}
               </div>
             </div>
-            <div className="rounded-xl bg-[#F9F9FA] p-3 ring-1 ring-[#CFE3EB]/80">
+            <div className="glass-subtle rounded-xl p-3">
               <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
                 Docker-Isolated Archives
               </div>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {ARCHIVE_EXT.map((ext) => (
-                  <span key={ext} className="rounded-full bg-[#CFE3EB] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#003441]">
+                  <span key={ext} className="rounded-full bg-[#CFE3EB]/90 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#003441]">
                     {ext}
                   </span>
                 ))}
@@ -654,12 +636,12 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage, health }) {
               value={deviceInfo}
               onChange={(e) => setDeviceInfo(e.target.value)}
               placeholder="e.g., OpenWrt x86 squashfs-combined or DVRF v0.3 MIPS"
-              className="mt-1.5 w-full rounded-xl border border-[#CFE3EB] bg-[#F9F9FA] px-3.5 py-2.5 text-xs text-[#003441] placeholder-[#0F4C5C]/45 outline-none transition focus:border-[#0F4C5C]"
+              className="mt-1.5 w-full rounded-xl border border-[#CFE3EB] bg-white/70 px-3.5 py-2.5 text-xs text-[#003441] placeholder-[#0F4C5C]/45 outline-none transition focus:border-[#0F4C5C] focus:bg-white/95"
             />
           </div>
 
           {isSubmitting && uploadStage && (
-            <div className="mt-4 flex items-center gap-2.5 rounded-xl bg-[#CFE3EB]/70 px-4 py-2.5 text-xs font-semibold text-[#003441]">
+            <div className="mt-4 flex items-center gap-2.5 rounded-xl bg-[#CFE3EB]/75 px-4 py-2.5 text-xs font-semibold text-[#003441]">
               <span className="h-2 w-2 animate-pulse rounded-full bg-[#0F4C5C]" />
               <span>{uploadStage}</span>
             </div>
@@ -672,7 +654,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage, health }) {
           )}
         </div>
 
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#CFE3EB] pt-5">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#CFE3EB]/80 pt-5">
           <span className="text-[11px] font-medium text-[#0F4C5C]/80">
             Zero execution · Read-only input · Sanitized evidence
           </span>
@@ -685,66 +667,6 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage, health }) {
           </button>
         </div>
       </form>
-
-      {/* Right: Deep Teal Pipeline Guide Card */}
-      <aside className="flex flex-col justify-between rounded-2xl bg-[#003441] p-6 text-white sm:p-8 lg:col-span-5">
-        <div>
-          <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#CFE3EB]">
-            Analysis Pipeline
-          </div>
-          <h3 className="mt-1.5 text-xl font-bold tracking-tight">
-            What happens after upload
-          </h3>
-          <p className="mt-1 text-xs text-[#CFE3EB]/80">
-            Five deterministic static stages turn raw router images into prioritized fixes.
-          </p>
-
-          <ol className="mt-6 space-y-3.5">
-            {HOW_IT_WORKS_STEPS.map((st) => (
-              <li key={st.num} className="flex items-start gap-3">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[#0F4C5C] font-mono text-[11px] font-bold text-[#CFE3EB]">
-                  {st.num}
-                </span>
-                <div>
-                  <div className="text-xs font-bold text-white">{st.title}</div>
-                  <div className="mt-0.5 text-[11px] leading-relaxed text-[#CFE3EB]/80">{st.desc}</div>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </div>
-
-        {/* Live Environment Capabilities */}
-        <div className="mt-7 rounded-xl bg-[#0F4C5C] p-4">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#CFE3EB]">
-            Live Runtime Environment
-          </div>
-          <div className="mt-2.5 space-y-1.5 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[#CFE3EB]/85">Firmware extraction</span>
-              <span className="font-semibold text-white">
-                {caps?.docker_available
-                  ? "Docker Isolated"
-                  : caps?.allow_unisolated_fallback
-                  ? "Python Dev Mode"
-                  : caps
-                  ? "Docker Required"
-                  : "Checking…"}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[#CFE3EB]/85">Archive preprocessing</span>
-              <span className="font-semibold text-white">
-                {caps?.docker_available ? "Available (Docker)" : "Fail-closed (needs Docker)"}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[#CFE3EB]/85">Execution policy</span>
-              <span className="font-semibold text-white">Static Only</span>
-            </div>
-          </div>
-        </div>
-      </aside>
     </section>
   );
 }
@@ -771,7 +693,7 @@ function CandidateSelector({ candidates, onSelectCandidate, isSubmitting }) {
   }
 
   return (
-    <div className="mt-5 rounded-2xl border border-[#CFE3EB] bg-white p-6 shadow-[0_1px_2px_rgba(0,52,65,0.04)]">
+    <div className="glass-surface mt-5 rounded-2xl p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <Eyebrow>Action Required · Candidate Selection</Eyebrow>
@@ -850,7 +772,7 @@ function CandidateSelector({ candidates, onSelectCandidate, isSubmitting }) {
 function FindingInspector({ finding, checkedSteps, onToggleStep }) {
   if (!finding) {
     return (
-      <div className="flex min-h-[340px] flex-col items-center justify-center rounded-2xl border border-[#CFE3EB] bg-white p-8 text-center shadow-[0_1px_2px_rgba(0,52,65,0.04)]">
+      <div className="glass-surface flex min-h-[340px] flex-col items-center justify-center rounded-2xl p-8 text-center">
         <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-[#CFE3EB]/60 text-[#003441]">
           <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="11" cy="11" r="7" />
@@ -874,7 +796,7 @@ function FindingInspector({ finding, checkedSteps, onToggleStep }) {
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.18, ease: "easeOut" }}
-      className="rounded-2xl border border-[#CFE3EB] bg-white p-5 shadow-[0_1px_2px_rgba(0,52,65,0.04)] sm:p-6"
+      className="glass-surface rounded-2xl p-5 sm:p-6"
     >
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#CFE3EB] pb-4">
@@ -991,31 +913,31 @@ function FindingInspector({ finding, checkedSteps, onToggleStep }) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Section 3 — Validation & Evaluation Metrics Panel                          */
+/* Validation & Live Operational Metrics Panel                                */
 /* -------------------------------------------------------------------------- */
 
-function ValidationPanel({ validation, loading, error, onRefresh, reaction, onReact }) {
+function ValidationPanel({ validation, loading, error, onRefresh }) {
   const bench = validation?.benchmark;
   const op = validation?.operational;
   const ml = bench?.ml_validation;
   const am = op?.archive_metrics;
   const archs = bench?.architectures_verified || [];
+  const hasArchiveTelemetry = Boolean(am && am.archive_attempted > 0);
 
   return (
-    <section className="mt-10 border-t border-[#CFE3EB] pt-8">
+    <section className="mt-10 border-t border-[#CFE3EB]/80 pt-8">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <Eyebrow>Step 3 · Platform Validation &amp; Evaluation</Eyebrow>
-          <h2 className="mt-1 text-lg font-bold tracking-tight text-[#003441]">
-            Mandatory Metrics &amp; Benchmarks
+          <h2 className="text-lg font-extrabold tracking-tight text-[#003441]">
+            Live Telemetry &amp; Evaluation Metrics
           </h2>
           <p className="mt-0.5 text-xs text-[#0F4C5C]/75">
-            Synthetic labelled benchmark results are kept strictly separate from live operational telemetry and ML diagnostics.
+            Real operational totals from SQLite alongside controlled-benchmark accuracy metrics.
           </p>
         </div>
         <div className="flex items-center gap-2">
           {bench?.executed_at && (
-            <span className="hidden rounded-full bg-[#CFE3EB]/65 px-3 py-1 text-[10px] font-semibold text-[#003441] sm:inline-flex">
+            <span className="glass-subtle hidden rounded-full px-3 py-1 text-[10px] font-semibold text-[#003441] sm:inline-flex">
               Benchmark run: {formatTimestamp(bench.executed_at)}
             </span>
           )}
@@ -1023,7 +945,7 @@ function ValidationPanel({ validation, loading, error, onRefresh, reaction, onRe
             type="button"
             onClick={onRefresh}
             disabled={loading}
-            className="rounded-xl bg-[#CFE3EB]/70 px-3.5 py-1.5 text-xs font-semibold text-[#003441] transition hover:bg-[#CFE3EB] disabled:opacity-50"
+            className="rounded-xl bg-[#CFE3EB]/75 px-3.5 py-1.5 text-xs font-semibold text-[#003441] transition hover:bg-[#CFE3EB] disabled:opacity-50"
           >
             {loading ? "Refreshing..." : "Refresh"}
           </button>
@@ -1036,77 +958,81 @@ function ValidationPanel({ validation, loading, error, onRefresh, reaction, onRe
         </div>
       )}
 
-      {/* 4 Mandatory PS Metrics + Supplementary Precision */}
+      {/* Real Live SQLite Metrics + Mandatory Benchmark FPR & Precision */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <div className="rounded-2xl border border-[#CFE3EB] bg-white p-4 shadow-[0_1px_2px_rgba(0,52,65,0.04)]">
+        <div className="glass-surface rounded-2xl p-4">
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">
-            Extraction Success Rate
+            Live Extraction Rate
           </div>
-          <div className="mt-1.5 text-2xl font-bold text-[#003441] tabular-nums">
-            {bench ? formatRate(bench.extraction_success_rate) : "—"}
+          <div className="mt-1.5 text-2xl font-extrabold text-[#003441] tabular-nums">
+            {op ? formatRate(op.extraction_success_rate) : "—"}
           </div>
-          <div className="mt-1 text-[11px] text-[#0F4C5C]/75 tabular-nums">
-            {bench ? `Labelled: ${bench.extraction_succeeded}/${bench.extraction_attempted}` : "—"}
+          <div className="mt-1 text-[11px] text-[#0F4C5C]/80 tabular-nums">
+            {op ? `${op.extraction_succeeded}/${op.extraction_attempted} live scans` : "—"}
           </div>
-          {op && (
+          {bench && (
             <div className="mt-0.5 text-[10px] text-[#0F4C5C]/65 tabular-nums">
-              Live: {formatRate(op.extraction_success_rate)} ({op.extraction_succeeded}/{op.extraction_attempted})
+              Benchmark: {formatRate(bench.extraction_success_rate)} ({bench.extraction_succeeded}/{bench.extraction_attempted})
             </div>
           )}
         </div>
 
-        <div className="rounded-2xl border border-[#CFE3EB] bg-white p-4 shadow-[0_1px_2px_rgba(0,52,65,0.04)]">
+        <div className="glass-surface rounded-2xl p-4">
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">
-            True-Positive Count
+            Live Scan Duration
           </div>
-          <div className="mt-1.5 text-2xl font-bold text-[#003441] tabular-nums">
-            {bench ? bench.true_positive_count : "—"}
+          <div className="mt-1.5 text-2xl font-extrabold text-[#003441] tabular-nums">
+            {op?.duration_stats?.latest_seconds != null
+              ? formatDuration(op.duration_stats.latest_seconds)
+              : "—"}
           </div>
-          <div className="mt-1 text-[11px] text-[#0F4C5C]/75 tabular-nums">
-            {bench ? `FP: ${bench.false_positive_count} · TN: ${bench.controlled_true_negatives}` : "—"}
+          <div className="mt-1 text-[11px] text-[#0F4C5C]/80 tabular-nums">
+            {op?.duration_stats?.average_seconds != null
+              ? `Avg: ${formatDuration(op.duration_stats.average_seconds)}`
+              : "No completed scans yet"}
           </div>
-          <div className="mt-0.5 text-[10px] text-[#0F4C5C]/65">Labelled test fixtures</div>
+          <div className="mt-0.5 text-[10px] text-[#0F4C5C]/65 tabular-nums">
+            {op?.duration_stats?.count > 0
+              ? `Across ${op.duration_stats.count} scan(s)`
+              : "From SQLite telemetry"}
+          </div>
         </div>
 
-        <div className="rounded-2xl border border-[#CFE3EB] bg-white p-4 shadow-[0_1px_2px_rgba(0,52,65,0.04)]">
+        <div className="glass-surface rounded-2xl p-4">
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">
-            False-Positive Rate
+            Live Findings
           </div>
-          <div className="mt-1.5 text-2xl font-bold text-[#003441] tabular-nums">
+          <div className="mt-1.5 text-2xl font-extrabold text-[#003441] tabular-nums">
+            {op ? (op.total_findings ?? 0).toLocaleString() : "—"}
+          </div>
+          <div className="mt-1 text-[11px] text-[#0F4C5C]/80 tabular-nums">
+            {op ? `${op.scans_completed ?? 0} completed scan(s)` : "—"}
+          </div>
+          <div className="mt-0.5 text-[10px] text-[#0F4C5C]/65">
+            Stored in SQLite
+          </div>
+        </div>
+
+        <div className="glass-surface rounded-2xl p-4">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">
+            Benchmark FPR
+          </div>
+          <div className="mt-1.5 text-2xl font-extrabold text-[#003441] tabular-nums">
             {bench ? formatRate(bench.controlled_fpr) : "—"}
           </div>
-          <div className="mt-1 text-[11px] text-[#0F4C5C]/75 tabular-nums">
-            Formula: FP / (FP + TN)
+          <div className="mt-1 text-[11px] text-[#0F4C5C]/80 tabular-nums">
+            {bench ? `TP: ${bench.true_positive_count} · FP: ${bench.false_positive_count} · TN: ${bench.controlled_true_negatives}` : "—"}
           </div>
-          <div className="mt-0.5 text-[10px] text-[#0F4C5C]/65">
-            {bench ? `${bench.controlled_benign_units} benign units` : "Labelled only"}
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-[#CFE3EB] bg-white p-4 shadow-[0_1px_2px_rgba(0,52,65,0.04)]">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">
-            Scan Duration
-          </div>
-          <div className="mt-1.5 text-2xl font-bold text-[#003441] tabular-nums">
-            {bench ? `${bench.scan_duration_seconds}s` : "—"}
-          </div>
-          <div className="mt-1 text-[11px] text-[#0F4C5C]/75 tabular-nums">
-            {op?.duration_stats?.average_seconds != null
-              ? `Live avg: ${op.duration_stats.average_seconds}s`
-              : "Benchmark elapsed"}
-          </div>
-          <div className="mt-0.5 text-[10px] text-[#0F4C5C]/65">
-            {op?.duration_stats?.latest_seconds != null
-              ? `Latest: ${op.duration_stats.latest_seconds}s`
-              : "3 synthetic images"}
+          <div className="mt-0.5 text-[10px] text-[#0F4C5C]/65 tabular-nums">
+            {bench ? `FP / (FP + TN) · ${bench.controlled_benign_units} benign` : "Labelled fixtures"}
           </div>
         </div>
 
-        <div className="col-span-2 rounded-2xl bg-[#003441] p-4 text-white lg:col-span-1">
+        <div className="glass-dark col-span-2 rounded-2xl p-4 text-white lg:col-span-1">
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#CFE3EB]">
-            Precision (Supporting)
+            Precision
           </div>
-          <div className="mt-1.5 text-2xl font-bold tabular-nums">
+          <div className="mt-1.5 text-2xl font-extrabold tabular-nums">
             {bench ? formatRate(bench.precision) : "—"}
           </div>
           <div className="mt-1 text-[11px] text-[#CFE3EB]/85">Formula: TP / (TP + FP)</div>
@@ -1119,76 +1045,76 @@ function ValidationPanel({ validation, loading, error, onRefresh, reaction, onRe
       </div>
 
       {/* Separate Diagnostics Row */}
-      <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* ML vs Baseline Comparison Table */}
-        {ml?.comparison && (
-          <div className="rounded-2xl border border-[#CFE3EB] bg-white p-5 shadow-[0_1px_2px_rgba(0,52,65,0.04)] lg:col-span-7">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <Eyebrow>ML Diagnostics (Separate from PS Metrics)</Eyebrow>
-                <h3 className="mt-1 text-sm font-bold text-[#003441]">
-                  Isolation Forest vs. Baseline Triage
-                </h3>
+      {(ml?.comparison || hasArchiveTelemetry) && (
+        <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-12">
+          {/* ML vs Baseline Comparison Table */}
+          {ml?.comparison && (
+            <div className={`glass-surface rounded-2xl p-5 ${hasArchiveTelemetry ? "lg:col-span-7" : "lg:col-span-12"}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <Eyebrow>ML Diagnostics (Separate from Live Telemetry)</Eyebrow>
+                  <h3 className="mt-1 text-sm font-bold text-[#003441]">
+                    Isolation Forest vs. Baseline Triage
+                  </h3>
+                </div>
+                <span className="glass-subtle rounded-full px-2.5 py-1 font-mono text-[10px] font-semibold text-[#0F4C5C]">
+                  {ml.dataset.total_binaries} binaries · k={ml.dataset.review_budget_k}
+                </span>
               </div>
-              <span className="rounded-full bg-[#F9F9FA] px-2.5 py-1 font-mono text-[10px] font-semibold text-[#0F4C5C] ring-1 ring-[#CFE3EB]">
-                {ml.dataset.total_binaries} binaries · k={ml.dataset.review_budget_k}
-              </span>
+
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full min-w-[420px] text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#CFE3EB] text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
+                      <th className="py-2 pr-3">Strategy</th>
+                      <th className="py-2 pr-3 text-right">Recall@k</th>
+                      <th className="py-2 pr-3 text-right">Precision@k</th>
+                      <th className="py-2 text-right">FPR@k</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#CFE3EB]/60">
+                    {[
+                      { key: "ml_isolation_forest", label: "Isolation Forest (ML)", highlight: true },
+                      { key: "baseline_file_size", label: "File-Size Baseline", highlight: false },
+                      { key: "baseline_alphabetical", label: "Alphabetical Baseline", highlight: false },
+                      { key: "baseline_random_expected", label: "Random Baseline (Expected)", highlight: false },
+                    ].map(({ key, label, highlight }) => {
+                      const row = ml.comparison[key];
+                      if (!row) return null;
+                      return (
+                        <tr key={key} className={highlight ? "bg-[#CFE3EB]/35 font-semibold" : ""}>
+                          <td className="py-2.5 pr-3 text-[#003441]">{label}</td>
+                          <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-[#003441]">{formatRate(row.recall_at_k)}</td>
+                          <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-[#003441]">{formatRate(row.precision_at_k)}</td>
+                          <td className="py-2.5 text-right font-mono tabular-nums text-[#003441]">{formatRate(row.controlled_fpr_at_k)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {ml.ml_limitations && (
+                <p className="mt-3 text-[11px] leading-relaxed text-[#0F4C5C]/75">
+                  <strong className="text-[#003441]">Limitations: </strong>
+                  {ml.ml_limitations}
+                </p>
+              )}
             </div>
+          )}
 
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[420px] text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[#CFE3EB] text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
-                    <th className="py-2 pr-3">Strategy</th>
-                    <th className="py-2 pr-3 text-right">Recall@k</th>
-                    <th className="py-2 pr-3 text-right">Precision@k</th>
-                    <th className="py-2 text-right">FPR@k</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#CFE3EB]/60">
-                  {[
-                    { key: "ml_isolation_forest", label: "Isolation Forest (ML)", highlight: true },
-                    { key: "baseline_file_size", label: "File-Size Baseline", highlight: false },
-                    { key: "baseline_alphabetical", label: "Alphabetical Baseline", highlight: false },
-                    { key: "baseline_random_expected", label: "Random Baseline (Expected)", highlight: false },
-                  ].map(({ key, label, highlight }) => {
-                    const row = ml.comparison[key];
-                    if (!row) return null;
-                    return (
-                      <tr key={key} className={highlight ? "bg-[#CFE3EB]/30 font-semibold" : ""}>
-                        <td className="py-2.5 pr-3 text-[#003441]">{label}</td>
-                        <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-[#003441]">{formatRate(row.recall_at_k)}</td>
-                        <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-[#003441]">{formatRate(row.precision_at_k)}</td>
-                        <td className="py-2.5 text-right font-mono tabular-nums text-[#003441]">{formatRate(row.controlled_fpr_at_k)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {ml.ml_limitations && (
-              <p className="mt-3 text-[11px] leading-relaxed text-[#0F4C5C]/75">
-                <strong className="text-[#003441]">Limitations: </strong>
-                {ml.ml_limitations}
-              </p>
-            )}
-          </div>
-        )}
-
-        {/* Right Card: Archive Telemetry (if present) + Disclosures + Feedback */}
-        <div className="flex flex-col justify-between gap-4 lg:col-span-5">
-          {am && am.archive_attempted > 0 && (
-            <div className="rounded-2xl border border-[#CFE3EB] bg-white p-5 shadow-[0_1px_2px_rgba(0,52,65,0.04)]">
+          {/* Archive Operational Telemetry */}
+          {hasArchiveTelemetry && (
+            <div className={`glass-surface rounded-2xl p-5 ${ml?.comparison ? "lg:col-span-5" : "lg:col-span-12"}`}>
               <Eyebrow>Archive Operational Telemetry</Eyebrow>
               <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
-                <div className="rounded-xl bg-[#F9F9FA] p-3 ring-1 ring-[#CFE3EB]/70">
+                <div className="glass-subtle rounded-xl p-3">
                   <div className="text-[10px] text-[#0F4C5C]/75">Extraction rate</div>
                   <div className="mt-0.5 font-mono text-base font-bold text-[#003441] tabular-nums">
                     {formatRate(am.archive_extraction_success_rate)} ({am.archive_completed}/{am.archive_attempted})
                   </div>
                 </div>
-                <div className="rounded-xl bg-[#F9F9FA] p-3 ring-1 ring-[#CFE3EB]/70">
+                <div className="glass-subtle rounded-xl p-3">
                   <div className="text-[10px] text-[#0F4C5C]/75">Security rejections</div>
                   <div className="mt-0.5 font-mono text-base font-bold text-[#8C3B35] tabular-nums">
                     {am.archive_security_rejected}
@@ -1197,41 +1123,8 @@ function ValidationPanel({ validation, loading, error, onRefresh, reaction, onRe
               </div>
             </div>
           )}
-
-          <div className="flex flex-1 flex-col justify-between rounded-2xl border border-[#CFE3EB] bg-white p-5 shadow-[0_1px_2px_rgba(0,52,65,0.04)]">
-            <div>
-              <Eyebrow>Methodology &amp; Scope Disclosures</Eyebrow>
-              <p className="mt-1.5 text-[11px] leading-relaxed text-[#0F4C5C]/80">
-                {bench?.methodology_note ||
-                  "FPR is computed strictly over explicitly labelled benign units in the controlled synthetic benchmark."}
-              </p>
-              <p className="mt-2 text-[11px] leading-relaxed text-[#0F4C5C]/80">
-                Binary checks use PyELFTools metadata &amp; custom YARA pattern indicators (not full inter-procedural taint analysis). Static configuration hits do not prove active runtime listeners.
-              </p>
-            </div>
-
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[#CFE3EB] pt-4">
-              <span className="text-xs font-medium text-[#0F4C5C]">How does this build look?</span>
-              <div className="flex gap-1.5">
-                {REACTION_OPTIONS.map((opt) => (
-                  <motion.button
-                    key={opt.id}
-                    type="button"
-                    title={opt.label}
-                    whileTap={{ scale: 0.9 }}
-                    onClick={() => onReact(opt.id)}
-                    className={`flex h-8 w-8 items-center justify-center rounded-xl text-sm transition ${
-                      reaction === opt.id ? "bg-[#003441]" : "bg-[#F9F9FA] ring-1 ring-[#CFE3EB] hover:bg-[#CFE3EB]/60"
-                    }`}
-                  >
-                    {opt.emoji}
-                  </motion.button>
-                ))}
-              </div>
-            </div>
-          </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }
@@ -1241,7 +1134,6 @@ function ValidationPanel({ validation, loading, error, onRefresh, reaction, onRe
 /* -------------------------------------------------------------------------- */
 
 export default function Dashboard() {
-  const [health, setHealth] = useState(null);
   const [connError, setConnError] = useState("");
   const [validation, setValidation] = useState(null);
   const [valLoading, setValLoading] = useState(false);
@@ -1261,7 +1153,6 @@ export default function Dashboard() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedFindingId, setSelectedFindingId] = useState(null);
   const [checkedSteps, setCheckedSteps] = useState({});
-  const [reaction, setReaction] = useState(null);
 
   const workbenchRef = useRef(null);
 
@@ -1270,8 +1161,7 @@ export default function Dashboard() {
     setValError("");
     setConnError("");
     try {
-      const [h, v] = await Promise.all([fetchHealth(), fetchValidationMetrics()]);
-      setHealth(h);
+      const [, v] = await Promise.all([fetchHealth(), fetchValidationMetrics()]);
       setValidation(v);
     } catch (err) {
       const msg = err.message || "Unable to reach the IronRoot backend API.";
@@ -1473,23 +1363,24 @@ export default function Dashboard() {
     return "0 findings";
   }, [findings]);
 
-  const precisionNum =
-    typeof validation?.benchmark?.precision === "number"
-      ? Math.round(validation.benchmark.precision * 100)
+  const liveOp = validation?.operational;
+  const extractionRateNum =
+    typeof liveOp?.extraction_success_rate === "number"
+      ? Math.round(liveOp.extraction_success_rate * 100)
       : null;
 
-  const precisionData = useMemo(
+  const extractionRateData = useMemo(
     () =>
-      precisionNum !== null
+      extractionRateNum !== null
         ? [
-            { name: "Precision", value: precisionNum },
-            { name: "Gap", value: 100 - precisionNum },
+            { name: "Succeeded", value: extractionRateNum },
+            { name: "Gap", value: 100 - extractionRateNum },
           ]
         : [
-            { name: "Precision", value: 0 },
+            { name: "Succeeded", value: 0 },
             { name: "Gap", value: 100 },
           ],
-    [precisionNum]
+    [extractionRateNum]
   );
 
   const stDisplay = STATUS_DISPLAY[scan?.status] || STATUS_DISPLAY.queued;
@@ -1516,38 +1407,34 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F9F9FA] text-[#003441]">
-      {/* Sticky Navigation Header */}
-      <header className="sticky top-0 z-30 border-b border-[#CFE3EB] bg-white/95 backdrop-blur-md">
+    <div className="min-h-screen text-[#003441]">
+      {/* Sticky Frosted Glass Navigation Header */}
+      <header className="sticky top-0 z-30 border-b border-white/75 bg-white/65 shadow-[0_4px_24px_rgba(0,52,65,0.05)] backdrop-blur-xl">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#003441] text-white">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#003441] text-white shadow-sm">
               <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 2.5l7.5 3.2v5.8c0 4.6-3.2 8.7-7.5 10-4.3-1.3-7.5-5.4-7.5-10V5.7L12 2.5z" />
                 <rect x="9" y="9" width="6" height="6" rx="1" />
               </svg>
             </div>
             <div>
-              <div className="text-base font-bold leading-tight tracking-tight text-[#003441]">IronRoot</div>
+              <div className="text-base font-extrabold leading-tight tracking-tight text-[#003441]">IronRoot</div>
               <div className="text-[11px] text-[#0F4C5C]/75">Static Firmware Security Platform</div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="hidden items-center gap-1.5 rounded-full bg-[#F9F9FA] px-3 py-1.5 text-[11px] font-medium text-[#0F4C5C] ring-1 ring-[#CFE3EB] sm:inline-flex">
-              <span className={`h-1.5 w-1.5 rounded-full ${connError ? "bg-[#E8A5A0]" : health ? "bg-[#0F4C5C]" : "bg-[#94A3B8]"}`} />
-              {connError ? "API Offline" : health ? "API Connected" : "Connecting…"}
-            </span>
             {scan && (
               <button
                 type="button"
                 onClick={handleReset}
-                className="rounded-xl bg-[#CFE3EB]/70 px-3.5 py-1.5 text-xs font-semibold text-[#003441] transition hover:bg-[#CFE3EB]"
+                className="rounded-xl bg-[#CFE3EB]/75 px-3.5 py-1.5 text-xs font-semibold text-[#003441] transition hover:bg-[#CFE3EB]"
               >
                 New Scan
               </button>
             )}
-            <span className="inline-flex items-center gap-2 rounded-full bg-[#CFE3EB] px-4 py-1.5 text-xs font-semibold text-[#003441]">
+            <span className="inline-flex items-center gap-2 rounded-full bg-[#CFE3EB]/85 px-4 py-1.5 text-xs font-semibold text-[#003441] backdrop-blur-md">
               <motion.span
                 className="h-2 w-2 rounded-full bg-[#0F4C5C]"
                 animate={{ opacity: [1, 0.45, 1], scale: [1, 1.15, 1] }}
@@ -1581,12 +1468,11 @@ export default function Dashboard() {
             onUpload={handleUpload}
             isSubmitting={isUploading}
             uploadStage={uploadStage}
-            health={health}
           />
         ) : (
           <div className="space-y-6">
             {/* Active Scan Header + Visual 5-Step Pipeline Stepper */}
-            <section className="rounded-2xl border border-[#CFE3EB] bg-white p-5 shadow-[0_1px_2px_rgba(0,52,65,0.04)] sm:p-6">
+            <section className="glass-surface rounded-2xl p-5 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -1645,7 +1531,7 @@ export default function Dashboard() {
             {/* 4 Spacious KPI Summary Cards */}
             <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {/* 1. File Inventory */}
-              <div className="flex flex-col justify-between rounded-2xl border border-[#CFE3EB] bg-white p-5 shadow-[0_1px_2px_rgba(0,52,65,0.04)]">
+              <div className="glass-surface flex flex-col justify-between rounded-2xl p-5">
                 <div>
                   <Eyebrow>File Inventory</Eyebrow>
                   <div className="mt-2 flex items-baseline gap-2">
@@ -1680,7 +1566,7 @@ export default function Dashboard() {
               </div>
 
               {/* 2. Isolation & Duration */}
-              <div className="flex flex-col justify-between rounded-2xl border border-[#CFE3EB] bg-white p-5 shadow-[0_1px_2px_rgba(0,52,65,0.04)]">
+              <div className="glass-surface flex flex-col justify-between rounded-2xl p-5">
                 <Eyebrow>Isolation &amp; Timing</Eyebrow>
                 <div className="my-2 flex items-center gap-3">
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#003441] text-white">
@@ -1711,7 +1597,7 @@ export default function Dashboard() {
               </div>
 
               {/* 3. Findings Summary */}
-              <div className="flex flex-col justify-between rounded-2xl border border-[#CFE3EB] bg-white p-5 shadow-[0_1px_2px_rgba(0,52,65,0.04)]">
+              <div className="glass-surface flex flex-col justify-between rounded-2xl p-5">
                 <div>
                   <Eyebrow>Findings Discovered</Eyebrow>
                   <div className="mt-2 flex items-baseline gap-2">
@@ -1742,28 +1628,28 @@ export default function Dashboard() {
                 )}
               </div>
 
-              {/* 4. Dark Precision Donut */}
+              {/* 4. Dark Glass Live Extraction Rate Donut */}
               <motion.div
-                whileHover={{ scale: 1.03, boxShadow: "0 12px 26px rgba(0,52,65,0.18)" }}
+                whileHover={{ scale: 1.03, boxShadow: "0 16px 34px rgba(0,52,65,0.22)" }}
                 transition={{ duration: 0.15, ease: "easeOut" }}
-                className="flex items-center justify-between gap-4 rounded-2xl bg-[#003441] p-5 text-white"
+                className="glass-dark flex items-center justify-between gap-4 rounded-2xl p-5 text-white"
               >
                 <div>
                   <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#CFE3EB]">
-                    Benchmark Precision
+                    Live Extraction Rate
                   </div>
-                  <div className="mt-1 text-3xl font-bold tabular-nums">
-                    {precisionNum !== null ? `${precisionNum}%` : "N/A"}
+                  <div className="mt-1 text-3xl font-extrabold tabular-nums">
+                    {extractionRateNum !== null ? `${extractionRateNum}%` : "N/A"}
                   </div>
-                  <div className="mt-1 text-[11px] text-[#CFE3EB]/80">
-                    TP / (TP + FP) · Labelled set
+                  <div className="mt-1 text-[11px] text-[#CFE3EB]/80 tabular-nums">
+                    {liveOp ? `${liveOp.extraction_succeeded}/${liveOp.extraction_attempted} live scans` : "SQLite telemetry"}
                   </div>
                 </div>
                 <div className="relative h-[88px] w-[88px] shrink-0">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
-                        data={precisionData}
+                        data={extractionRateData}
                         dataKey="value"
                         innerRadius={30}
                         outerRadius={41}
@@ -1789,7 +1675,7 @@ export default function Dashboard() {
             {/* Archive & Selected Firmware Metadata */}
             {scan.archive_metadata && (
               <div className="grid gap-4 md:grid-cols-2">
-                <div className="rounded-2xl border border-[#CFE3EB] bg-white p-5 text-xs shadow-[0_1px_2px_rgba(0,52,65,0.04)]">
+                <div className="glass-surface rounded-2xl p-5 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Eyebrow>Original Uploaded Archive</Eyebrow>
                     <div className="flex gap-1.5">
@@ -1815,7 +1701,7 @@ export default function Dashboard() {
                 </div>
 
                 {scan.firmware_metadata && (
-                  <div className="rounded-2xl border border-[#CFE3EB] bg-white p-5 text-xs shadow-[0_1px_2px_rgba(0,52,65,0.04)]">
+                  <div className="glass-surface rounded-2xl p-5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Eyebrow>Selected Firmware Image</Eyebrow>
                       <span className="rounded-full bg-[#CFE3EB] px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#003441]">
@@ -1900,7 +1786,7 @@ export default function Dashboard() {
                     />
                   </div>
 
-                  <div className="flex flex-col rounded-2xl border border-[#CFE3EB] bg-white p-6 shadow-[0_1px_2px_rgba(0,52,65,0.04)] lg:col-span-7">
+                  <div className="glass-surface flex flex-col rounded-2xl p-6 lg:col-span-7">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <Eyebrow>Scanner Coverage</Eyebrow>
@@ -1957,7 +1843,7 @@ export default function Dashboard() {
                   </div>
 
                   {/* Single Clean Filter Toolbar */}
-                  <div className="rounded-2xl border border-[#CFE3EB] bg-white p-4 shadow-[0_1px_2px_rgba(0,52,65,0.04)]">
+                  <div className="glass-surface rounded-2xl p-4">
                     <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
                       <div className="flex gap-1.5 overflow-x-auto pb-1 xl:pb-0">
                         {MODULE_TABS.map((tab) => {
@@ -2018,7 +1904,7 @@ export default function Dashboard() {
                   {/* Master-Detail Split Grid */}
                   <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-12">
                     {/* Left: Scannable Findings List */}
-                    <div className="rounded-2xl border border-[#CFE3EB] bg-white shadow-[0_1px_2px_rgba(0,52,65,0.04)] lg:col-span-6 xl:col-span-7">
+                    <div className="glass-surface rounded-2xl lg:col-span-6 xl:col-span-7">
                       <div className="flex items-center justify-between border-b border-[#CFE3EB] px-5 py-3 text-xs">
                         <span className="font-bold text-[#003441] tabular-nums">
                           Showing {filteredFindings.length} of {findings.length} findings
@@ -2100,14 +1986,12 @@ export default function Dashboard() {
           </div>
         )}
 
-        {/* Section 3: Always-Visible Mandatory Validation Metrics */}
+        {/* Always-Visible Live Telemetry & Evaluation Metrics */}
         <ValidationPanel
           validation={validation}
           loading={valLoading}
           error={valError}
           onRefresh={loadValidation}
-          reaction={reaction}
-          onReact={setReaction}
         />
       </main>
     </div>
