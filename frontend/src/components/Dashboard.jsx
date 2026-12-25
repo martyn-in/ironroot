@@ -23,10 +23,10 @@ import {
 } from "../api.js";
 
 /* -------------------------------------------------------------------------- */
-/* Design Tokens — Deep Teal & Sand + Distinct Severity Palette               */
-/* Brand:    Primary #003441 | Container #0F4C5C | Tint #CFE3EB | #F9F9FA     */
-/* Severity: Critical #E8A5A0/#FBEAE8/#8C3B35 | High #F0B88A/#FDF0E3/#8A4E1F  */
-/*           Medium   #0F4C5C/#CFE3EB/#003441 | Low/Unknown #94A3B8/#F1F5F9   */
+/* Design Tokens — Aurora Indigo, Electric Violet & Luminous Cyan Crystal     */
+/* Brand:    Midnight #1A1744 | Indigo #4F46E5 | Violet #7C3AED | Cyan #06B6D4*/
+/* Severity: Critical #F43F5E/#FFE4E6/#9F1239 | High #FB923C/#FFEDD5/#9A3412  */
+/*           Medium   #6366F1/#E0E7FF/#312E81 | Low #38BDF8 | Unknown #A78BFA */
 /* -------------------------------------------------------------------------- */
 
 const FIRMWARE_EXT = [".bin", ".img", ".gz", ".img.gz"];
@@ -86,43 +86,43 @@ const STAGE_MAP = {
 const STAGE_ORDER = ["Secrets", "Config", "CVE", "Binary", "YARA", "ML"];
 
 const SEVERITY_COLORS = {
-  critical: "#E8A5A0",
-  high: "#F0B88A",
-  medium: "#0F4C5C",
-  low: "#94A3B8",
-  unknown: "#94A3B8",
+  critical: "#F43F5E",
+  high: "#FB923C",
+  medium: "#6366F1",
+  low: "#38BDF8",
+  unknown: "#A78BFA",
 };
 
 const SEVERITY_BADGE_CLASS = {
-  critical: "bg-[#FBEAE8]/90 text-[#8C3B35] ring-1 ring-[#E8A5A0]/50",
-  high: "bg-[#FDF0E3]/90 text-[#8A4E1F] ring-1 ring-[#F0B88A]/50",
-  medium: "bg-[#CFE3EB]/85 text-[#003441] ring-1 ring-[#0F4C5C]/25",
-  low: "bg-[#F1F5F9]/85 text-[#475569] ring-1 ring-[#94A3B8]/35",
-  unknown: "bg-[#F1F5F9]/85 text-[#475569] ring-1 ring-[#94A3B8]/35",
+  critical: "bg-[#FFE4E6]/90 text-[#9F1239] ring-1 ring-[#F43F5E]/40",
+  high: "bg-[#FFEDD5]/90 text-[#9A3412] ring-1 ring-[#FB923C]/45",
+  medium: "bg-[#E0E7FF]/90 text-[#312E81] ring-1 ring-[#6366F1]/35",
+  low: "bg-[#E0F2FE]/90 text-[#075985] ring-1 ring-[#38BDF8]/40",
+  unknown: "bg-[#EDE9FE]/90 text-[#5B21B6] ring-1 ring-[#A78BFA]/45",
 };
 
 const SEVERITY_LEGEND = [
-  { key: "critical", label: "Critical", color: "#E8A5A0", track: "#FBEAE8", desc: "Immediate exposure" },
-  { key: "high", label: "High", color: "#F0B88A", track: "#FDF0E3", desc: "Serious weakness" },
-  { key: "medium", label: "Medium", color: "#0F4C5C", track: "#CFE3EB", desc: "Defense-in-depth" },
-  { key: "low", label: "Low", color: "#94A3B8", track: "#F1F5F9", desc: "Hardening note" },
-  { key: "unknown", label: "Unknown", color: "#94A3B8", track: "#F1F5F9", desc: "Unscored / ML signal" },
+  { key: "critical", label: "Critical", color: "#F43F5E", track: "#FFE4E6", desc: "Immediate exposure" },
+  { key: "high", label: "High", color: "#FB923C", track: "#FFEDD5", desc: "Serious weakness" },
+  { key: "medium", label: "Medium", color: "#6366F1", track: "#E0E7FF", desc: "Defense-in-depth" },
+  { key: "low", label: "Low", color: "#38BDF8", track: "#E0F2FE", desc: "Hardening note" },
+  { key: "unknown", label: "Unknown", color: "#A78BFA", track: "#EDE9FE", desc: "Unscored / ML signal" },
 ];
 
 const STATUS_DISPLAY = {
-  queued: { label: "Queued", pill: "bg-[#F1F5F9]/85 text-[#475569]", dot: "bg-[#94A3B8]" },
-  validating: { label: "Validating", pill: "bg-[#CFE3EB]/85 text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
-  archive_preprocessing: { label: "Extracting Archive", pill: "bg-[#CFE3EB]/85 text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
-  firmware_discovery: { label: "Discovering Firmware", pill: "bg-[#CFE3EB]/85 text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
-  awaiting_firmware_selection: { label: "Awaiting Selection", pill: "bg-[#FDF0E3]/90 text-[#8A4E1F]", dot: "bg-[#F0B88A]" },
-  extracting: { label: "Extracting", pill: "bg-[#CFE3EB]/85 text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
-  inventorying: { label: "Inventorying", pill: "bg-[#CFE3EB]/85 text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
-  scanning: { label: "Scanning", pill: "bg-[#CFE3EB]/85 text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
-  risk_scoring: { label: "Risk Scoring", pill: "bg-[#CFE3EB]/85 text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
-  completed: { label: "Complete", pill: "bg-[#CFE3EB]/90 text-[#003441]", dot: "bg-[#0F4C5C]" },
-  partial: { label: "Partial Results", pill: "bg-[#FDF0E3]/90 text-[#8A4E1F]", dot: "bg-[#F0B88A]" },
-  unsupported: { label: "Unsupported", pill: "bg-[#F1F5F9]/85 text-[#475569]", dot: "bg-[#94A3B8]" },
-  failed: { label: "Failed", pill: "bg-[#FBEAE8]/90 text-[#8C3B35]", dot: "bg-[#E8A5A0]" },
+  queued: { label: "Queued", pill: "bg-[#EDE9FE]/85 text-[#5B21B6]", dot: "bg-[#A78BFA]" },
+  validating: { label: "Validating", pill: "bg-[#E0E7FF]/85 text-[#1A1744]", dot: "bg-[#433878] animate-pulse" },
+  archive_preprocessing: { label: "Extracting Archive", pill: "bg-[#E0E7FF]/85 text-[#1A1744]", dot: "bg-[#433878] animate-pulse" },
+  firmware_discovery: { label: "Discovering Firmware", pill: "bg-[#E0E7FF]/85 text-[#1A1744]", dot: "bg-[#433878] animate-pulse" },
+  awaiting_firmware_selection: { label: "Awaiting Selection", pill: "bg-[#FFEDD5]/90 text-[#9A3412]", dot: "bg-[#FB923C]" },
+  extracting: { label: "Extracting", pill: "bg-[#E0E7FF]/85 text-[#1A1744]", dot: "bg-[#433878] animate-pulse" },
+  inventorying: { label: "Inventorying", pill: "bg-[#E0E7FF]/85 text-[#1A1744]", dot: "bg-[#433878] animate-pulse" },
+  scanning: { label: "Scanning", pill: "bg-[#E0E7FF]/85 text-[#1A1744]", dot: "bg-[#433878] animate-pulse" },
+  risk_scoring: { label: "Risk Scoring", pill: "bg-[#E0E7FF]/85 text-[#1A1744]", dot: "bg-[#433878] animate-pulse" },
+  completed: { label: "Complete", pill: "bg-[#E0E7FF]/90 text-[#1A1744]", dot: "bg-[#433878]" },
+  partial: { label: "Partial Results", pill: "bg-[#FFEDD5]/90 text-[#9A3412]", dot: "bg-[#FB923C]" },
+  unsupported: { label: "Unsupported", pill: "bg-[#EDE9FE]/85 text-[#5B21B6]", dot: "bg-[#A78BFA]" },
+  failed: { label: "Failed", pill: "bg-[#FFE4E6]/90 text-[#9F1239]", dot: "bg-[#F43F5E]" },
 };
 
 /* -------------------------------------------------------------------------- */
@@ -245,7 +245,7 @@ function AnimatedBarShape(props) {
 
 function Eyebrow({ children }) {
   return (
-    <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#0F4C5C]">
+    <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#433878]">
       {children}
     </div>
   );
@@ -336,34 +336,34 @@ function AmbientGlassBackdrop() {
 
   return (
     <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-      {/* Live cursor-following refractive light gliding behind the 1%-fill glass */}
+      {/* Live cursor-following dual-tone Aurora light gliding behind the 1%-fill glass */}
       <div
         ref={glowRef}
-        className="absolute left-0 top-0 h-[520px] w-[520px] rounded-full blur-3xl transition-opacity duration-300 will-change-transform"
+        className="absolute left-0 top-0 h-[540px] w-[540px] rounded-full blur-3xl transition-opacity duration-300 will-change-transform"
         style={{
           background:
-            "radial-gradient(circle, rgba(15, 76, 92, 0.24) 0%, rgba(207, 227, 235, 0.34) 42%, transparent 72%)",
-          transform: "translate3d(calc(50vw - 260px), calc(30vh - 260px), 0)",
+            "radial-gradient(circle, rgba(124, 58, 237, 0.24) 0%, rgba(6, 182, 212, 0.26) 44%, transparent 72%)",
+          transform: "translate3d(calc(50vw - 270px), calc(30vh - 270px), 0)",
         }}
       />
       <div
-        className="ambient-orb-a absolute -left-28 top-6 h-[460px] w-[460px] rounded-full blur-3xl"
-        style={{ background: "radial-gradient(circle, rgba(15, 76, 92, 0.30) 0%, rgba(0, 52, 65, 0.16) 45%, transparent 74%)" }}
+        className="ambient-orb-a absolute -left-28 top-6 h-[480px] w-[480px] rounded-full blur-3xl"
+        style={{ background: "radial-gradient(circle, rgba(79, 70, 229, 0.30) 0%, rgba(124, 58, 237, 0.16) 48%, transparent 74%)" }}
       />
       <div
-        className="ambient-orb-b absolute -right-24 top-24 h-[500px] w-[500px] rounded-full blur-3xl"
-        style={{ background: "radial-gradient(circle, rgba(240, 184, 138, 0.36) 0%, rgba(253, 240, 227, 0.26) 52%, transparent 76%)" }}
+        className="ambient-orb-b absolute -right-24 top-20 h-[520px] w-[520px] rounded-full blur-3xl"
+        style={{ background: "radial-gradient(circle, rgba(6, 182, 212, 0.32) 0%, rgba(56, 189, 248, 0.22) 52%, transparent 76%)" }}
       />
       <div
         className="ambient-orb-c absolute bottom-[-130px] left-1/4 h-[540px] w-[540px] rounded-full blur-3xl"
-        style={{ background: "radial-gradient(circle, rgba(207, 227, 235, 0.78) 0%, rgba(232, 165, 160, 0.22) 55%, transparent 78%)" }}
+        style={{ background: "radial-gradient(circle, rgba(196, 181, 253, 0.56) 0%, rgba(244, 114, 182, 0.22) 55%, transparent 78%)" }}
       />
-      {/* Crisp sculpted ring shapes refracting subtly behind glass panels */}
+      {/* Sculpted iridescent frosted ring refracting visibly behind glass panels */}
       <div
-        className="ambient-orb-b absolute left-[52%] top-[18%] h-[280px] w-[280px] rounded-full opacity-45 blur-xl"
+        className="ambient-orb-b absolute left-[50%] top-[16%] h-[290px] w-[290px] rounded-full opacity-55 blur-xl"
         style={{
-          border: "28px solid rgba(207, 227, 235, 0.72)",
-          boxShadow: "0 0 60px rgba(15, 76, 92, 0.14)",
+          border: "28px solid rgba(196, 181, 253, 0.55)",
+          boxShadow: "0 0 70px rgba(79, 70, 229, 0.20)",
         }}
       />
     </div>
@@ -374,7 +374,7 @@ function CheckDot({ checked }) {
   return (
     <span
       className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition-colors ${
-        checked ? "bg-[#003441] text-white" : "bg-white/60 ring-1 ring-[#0F4C5C]/45"
+        checked ? "bg-[#1A1744] text-white" : "bg-white/60 ring-1 ring-[#433878]/45"
       }`}
     >
       <AnimatePresence>
@@ -426,8 +426,8 @@ function CopyButton({ value, label = "Copy", dark = false }) {
       onClick={handleCopy}
       className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-0.5 text-[10px] font-semibold transition ${
         dark
-          ? "bg-white/15 text-[#CFE3EB] hover:bg-white/25"
-          : "glass-pill text-[#003441] hover:bg-white/75"
+          ? "bg-white/15 text-[#E0E7FF] hover:bg-white/25"
+          : "glass-pill text-[#1A1744] hover:bg-white/75"
       }`}
     >
       {copied ? (
@@ -448,23 +448,23 @@ function StageChartTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
   const total = payload.reduce((acc, item) => acc + Number(item.value || 0), 0);
   return (
-    <div className="glass-nav rounded-xl px-3.5 py-2.5 text-[11px] text-[#003441]">
-      <div className="mb-1.5 flex items-center justify-between gap-4 border-b border-[#CFE3EB]/70 pb-1 font-bold">
+    <div className="glass-nav rounded-xl px-3.5 py-2.5 text-[11px] text-[#1A1744]">
+      <div className="mb-1.5 flex items-center justify-between gap-4 border-b border-[#E0E7FF]/70 pb-1 font-bold">
         <span>{label}</span>
         <span className="font-mono tabular-nums">{total}</span>
       </div>
       <div className="space-y-1">
         {payload.map((entry) => (
           <div key={entry.dataKey} className="flex items-center justify-between gap-4 tabular-nums">
-            <span className="inline-flex items-center gap-1.5 text-[#0F4C5C]">
+            <span className="inline-flex items-center gap-1.5 text-[#433878]">
               <span className="h-2 w-2 rounded-full" style={{ backgroundColor: entry.color }} />
               {entry.name}
             </span>
-            <span className="font-mono font-bold text-[#003441]">{entry.value}</span>
+            <span className="font-mono font-bold text-[#1A1744]">{entry.value}</span>
           </div>
         ))}
       </div>
-      <div className="mt-1.5 border-t border-[#CFE3EB]/50 pt-1 text-[9px] font-medium text-[#0F4C5C]/80">
+      <div className="mt-1.5 border-t border-[#E0E7FF]/50 pt-1 text-[9px] font-medium text-[#433878]/80">
         Click bar to filter workbench
       </div>
     </div>
@@ -495,23 +495,23 @@ function PipelineStepper({ scan }) {
             transition={{ type: "spring", stiffness: 360, damping: 26 }}
             className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs transition ${
               failedHere
-                ? "bg-[#FBEAE8]/85 text-[#8C3B35] ring-1 ring-[#E8A5A0]/60 backdrop-blur-md"
+                ? "bg-[#FFE4E6]/85 text-[#9F1239] ring-1 ring-[#F43F5E]/60 backdrop-blur-md"
                 : current
-                ? "bg-[#CFE3EB]/60 text-[#003441] ring-1 ring-[#0F4C5C]/40 backdrop-blur-md"
+                ? "bg-[#E0E7FF]/60 text-[#1A1744] ring-1 ring-[#433878]/40 backdrop-blur-md"
                 : done
-                ? "glass-inset text-[#003441]"
-                : "bg-white/20 text-[#0F4C5C]/50 ring-1 ring-white/40"
+                ? "glass-inset text-[#1A1744]"
+                : "bg-white/20 text-[#433878]/50 ring-1 ring-white/40"
             }`}
           >
             <span
               className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
                 failedHere
-                  ? "bg-[#E8A5A0] text-[#8C3B35]"
+                  ? "bg-[#F43F5E] text-[#9F1239]"
                   : current
-                  ? "bg-[#0F4C5C] text-white"
+                  ? "bg-[#433878] text-white"
                   : done
-                  ? "bg-[#003441] text-white"
-                  : "bg-[#CFE3EB]/70 text-[#0F4C5C]"
+                  ? "bg-[#1A1744] text-white"
+                  : "bg-[#E0E7FF]/70 text-[#433878]"
               }`}
             >
               {failedHere ? "!" : done ? "✓" : idx + 1}
@@ -537,10 +537,10 @@ function SeverityDistributionCard({ counts, activeSeverity, onToggleSeverity }) 
   const total = (counts.critical || 0) + (counts.high || 0) + (counts.medium || 0) + lowUnknown;
 
   const rings = [
-    { key: "low_unknown", filterKey: "unknown", label: "Low / Unknown", count: lowUnknown, color: "#94A3B8", track: "#F1F5F9", radius: 88, stroke: 15 },
-    { key: "medium", filterKey: "medium", label: "Medium", count: counts.medium || 0, color: "#0F4C5C", track: "#CFE3EB", radius: 68, stroke: 15 },
-    { key: "high", filterKey: "high", label: "High", count: counts.high || 0, color: "#F0B88A", track: "#FDF0E3", radius: 48, stroke: 15 },
-    { key: "critical", filterKey: "critical", label: "Critical", count: counts.critical || 0, color: "#E8A5A0", track: "#FBEAE8", radius: 28, stroke: 15 },
+    { key: "low_unknown", filterKey: "unknown", label: "Low / Unknown", count: lowUnknown, color: "#A78BFA", track: "#EDE9FE", radius: 88, stroke: 15 },
+    { key: "medium", filterKey: "medium", label: "Medium", count: counts.medium || 0, color: "#6366F1", track: "#E0E7FF", radius: 68, stroke: 15 },
+    { key: "high", filterKey: "high", label: "High", count: counts.high || 0, color: "#FB923C", track: "#FFEDD5", radius: 48, stroke: 15 },
+    { key: "critical", filterKey: "critical", label: "Critical", count: counts.critical || 0, color: "#F43F5E", track: "#FFE4E6", radius: 28, stroke: 15 },
   ];
 
   const isRingActive = (ring) => {
@@ -557,8 +557,8 @@ function SeverityDistributionCard({ counts, activeSeverity, onToggleSeverity }) 
       <div className="flex items-start justify-between gap-2">
         <div>
           <Eyebrow>Severity Distribution</Eyebrow>
-          <h3 className="mt-1 text-base font-extrabold text-[#003441]">Findings by severity</h3>
-          <p className="text-xs text-[#0F4C5C]/75">Click a ring or legend row to filter</p>
+          <h3 className="mt-1 text-base font-extrabold text-[#1A1744]">Findings by severity</h3>
+          <p className="text-xs text-[#433878]/75">Click a ring or legend row to filter</p>
         </div>
         {activeSeverity && (
           <motion.button
@@ -566,7 +566,7 @@ function SeverityDistributionCard({ counts, activeSeverity, onToggleSeverity }) 
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
             onClick={() => onToggleSeverity(null)}
-            className="glass-pill rounded-xl px-2.5 py-1 text-[11px] font-semibold text-[#003441] transition hover:bg-white/80"
+            className="glass-pill rounded-xl px-2.5 py-1 text-[11px] font-semibold text-[#1A1744] transition hover:bg-white/80"
           >
             Clear
           </motion.button>
@@ -616,10 +616,10 @@ function SeverityDistributionCard({ counts, activeSeverity, onToggleSeverity }) 
             })}
             <g style={{ pointerEvents: "none" }}>
               <circle cx="106" cy="106" r="19" fill="rgba(255,255,255,0.72)" />
-              <text x="106" y="101" textAnchor="middle" dominantBaseline="central" className="fill-[#003441] text-[15px] font-extrabold tabular-nums">
+              <text x="106" y="101" textAnchor="middle" dominantBaseline="central" className="fill-[#1A1744] text-[15px] font-extrabold tabular-nums">
                 {centerValue}
               </text>
-              <text x="106" y="114" textAnchor="middle" dominantBaseline="central" className="fill-[#0F4C5C] text-[7px] font-bold uppercase">
+              <text x="106" y="114" textAnchor="middle" dominantBaseline="central" className="fill-[#433878] text-[7px] font-bold uppercase">
                 {centerCaption}
               </text>
             </g>
@@ -643,7 +643,7 @@ function SeverityDistributionCard({ counts, activeSeverity, onToggleSeverity }) 
                 onClick={() => onToggleSeverity(row.key)}
                 className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition ${
                   selected
-                    ? "bg-[#CFE3EB]/55 ring-1 ring-[#003441]/55 backdrop-blur-md"
+                    ? "bg-[#E0E7FF]/55 ring-1 ring-[#1A1744]/55 backdrop-blur-md"
                     : "glass-inset hover:bg-white/55"
                 }`}
                 style={{ opacity: dimmed ? 0.42 : 1 }}
@@ -656,13 +656,13 @@ function SeverityDistributionCard({ counts, activeSeverity, onToggleSeverity }) 
                     <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: row.color }} />
                   </span>
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-[#003441]">{row.label}</div>
-                    <div className="truncate text-[10px] text-[#0F4C5C]/75">{row.desc}</div>
+                    <div className="text-xs font-bold text-[#1A1744]">{row.label}</div>
+                    <div className="truncate text-[10px] text-[#433878]/75">{row.desc}</div>
                   </div>
                 </div>
                 <div className="shrink-0 text-right tabular-nums">
-                  <div className="text-sm font-extrabold leading-none text-[#003441]">{count}</div>
-                  <div className="mt-0.5 text-[10px] text-[#0F4C5C]/75">{pct}%</div>
+                  <div className="text-sm font-extrabold leading-none text-[#1A1744]">{count}</div>
+                  <div className="mt-0.5 text-[10px] text-[#433878]/75">{pct}%</div>
                 </div>
               </motion.button>
             );
@@ -742,18 +742,18 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
             <img
               src={ironrootLogo}
               alt="IronRoot logo"
-              className="h-11 w-11 rounded-2xl object-cover shadow-[0_8px_22px_rgba(0,52,65,0.22)] ring-1 ring-white/70"
+              className="h-11 w-11 rounded-2xl object-cover shadow-[0_8px_22px_rgba(79,70,229,0.28)] ring-1 ring-white/70"
             />
-            <span className="glass-pill inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-[11px] font-bold text-[#003441]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#0F4C5C]" />
+            <span className="glass-pill inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-[11px] font-bold text-[#1A1744]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#433878]" />
               Static Firmware Analysis · Zero Execution
             </span>
           </div>
 
-          <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-[#003441] sm:text-3xl">
+          <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-[#1A1744] sm:text-3xl">
             Analyze Router Firmware Statically
           </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#0F4C5C]/85">
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#433878]/85">
             Drop a raw router image or compressed manufacturer package. IronRoot unpacks, inventories, and scans statically—never booting or executing uploaded code.
           </p>
 
@@ -775,16 +775,16 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
             onClick={() => inputRef.current?.click()}
             className={`relative mt-6 cursor-pointer overflow-hidden rounded-2xl border-2 border-dashed p-9 text-center transition sm:p-11 ${
               dragActive
-                ? "border-[#003441] bg-[#CFE3EB]/55 shadow-[0_0_0_6px_rgba(15,76,92,0.10)]"
+                ? "border-[#1A1744] bg-[#E0E7FF]/55 shadow-[0_0_0_6px_rgba(79,70,229,0.16)]"
                 : isSubmitting
-                ? "border-[#0F4C5C]/60 bg-[#CFE3EB]/35"
-                : "border-[#0F4C5C]/25 bg-white/30 hover:border-[#0F4C5C]/55 hover:bg-white/45"
+                ? "border-[#433878]/60 bg-[#E0E7FF]/35"
+                : "border-[#433878]/25 bg-white/30 hover:border-[#433878]/55 hover:bg-white/45"
             }`}
           >
             {(dragActive || isSubmitting) && (
               <motion.div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 rounded-2xl ring-2 ring-[#0F4C5C]/40"
+                className="pointer-events-none absolute inset-0 rounded-2xl ring-2 ring-[#433878]/40"
                 animate={{ opacity: [0.35, 0.85, 0.35] }}
                 transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
               />
@@ -800,7 +800,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
             <motion.div
               animate={dragActive ? { y: -4 } : { y: 0 }}
               transition={{ type: "spring", stiffness: 350, damping: 20 }}
-              className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#003441] text-white shadow-[0_10px_24px_rgba(0,52,65,0.24)]"
+              className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1A1744] text-white shadow-[0_10px_24px_rgba(79,70,229,0.30)]"
             >
               <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 16V4m0 0l-4 4m4-4l4 4" />
@@ -817,7 +817,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
                   exit={{ opacity: 0, y: -4 }}
                   className="space-y-2"
                 >
-                  <div className="inline-flex max-w-full items-center gap-2 rounded-full bg-[#003441] px-4 py-1.5 font-mono text-xs font-bold text-white shadow-sm">
+                  <div className="inline-flex max-w-full items-center gap-2 rounded-full bg-[#1A1744] px-4 py-1.5 font-mono text-xs font-bold text-white shadow-sm">
                     <span className="truncate">{selectedFile.name}</span>
                     <button
                       type="button"
@@ -828,14 +828,14 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
                       ×
                     </button>
                   </div>
-                  <p className="text-xs font-medium text-[#003441] tabular-nums">
+                  <p className="text-xs font-medium text-[#1A1744] tabular-nums">
                     {formatBytes(selectedFile.size)}
                     {fileIsArchive
                       ? " · Archive (Docker-isolated preprocessing)"
                       : " · Direct firmware image"}
                     {fileIsLarge ? " · Auto chunked 3 MiB upload" : ""}
                   </p>
-                  <p className="text-[11px] text-[#0F4C5C]/75">Click anywhere inside to replace file</p>
+                  <p className="text-[11px] text-[#433878]/75">Click anywhere inside to replace file</p>
                 </motion.div>
               ) : (
                 <motion.div
@@ -844,10 +844,10 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                 >
-                  <p className="text-sm font-bold text-[#003441]">
+                  <p className="text-sm font-bold text-[#1A1744]">
                     {dragActive ? "Release to stage firmware" : "Drop firmware here, or click to browse"}
                   </p>
-                  <p className="mt-1 text-xs text-[#0F4C5C]/80">
+                  <p className="mt-1 text-xs text-[#433878]/80">
                     Files larger than 3.5 MB automatically upload in chunked 3 MiB parts
                   </p>
                 </motion.div>
@@ -860,16 +860,16 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
             <div
               className={`rounded-2xl p-3.5 transition ${
                 selectedFile && !fileIsArchive
-                  ? "bg-[#CFE3EB]/55 ring-1 ring-[#003441]/45 backdrop-blur-md"
+                  ? "bg-[#E0E7FF]/55 ring-1 ring-[#1A1744]/45 backdrop-blur-md"
                   : "glass-inset"
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#433878]">
                   Direct Firmware
                 </span>
                 {selectedFile && !fileIsArchive && (
-                  <span className="rounded-full bg-[#003441] px-2 py-0.5 text-[9px] font-bold uppercase text-white">
+                  <span className="rounded-full bg-[#1A1744] px-2 py-0.5 text-[9px] font-bold uppercase text-white">
                     Matched
                   </span>
                 )}
@@ -878,7 +878,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
                 {FIRMWARE_EXT.map((ext) => (
                   <span
                     key={ext}
-                    className="rounded-full bg-white/75 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#003441] ring-1 ring-[#CFE3EB]"
+                    className="rounded-full bg-white/75 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#1A1744] ring-1 ring-[#E0E7FF]"
                   >
                     {ext}
                   </span>
@@ -889,16 +889,16 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
             <div
               className={`rounded-2xl p-3.5 transition ${
                 selectedFile && fileIsArchive
-                  ? "bg-[#CFE3EB]/65 ring-1 ring-[#003441]/45 backdrop-blur-md"
+                  ? "bg-[#E0E7FF]/65 ring-1 ring-[#1A1744]/45 backdrop-blur-md"
                   : "glass-inset"
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#433878]">
                   Docker-Isolated Archives
                 </span>
                 {selectedFile && fileIsArchive && (
-                  <span className="rounded-full bg-[#003441] px-2 py-0.5 text-[9px] font-bold uppercase text-white">
+                  <span className="rounded-full bg-[#1A1744] px-2 py-0.5 text-[9px] font-bold uppercase text-white">
                     Matched
                   </span>
                 )}
@@ -907,7 +907,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
                 {ARCHIVE_EXT.map((ext) => (
                   <span
                     key={ext}
-                    className="rounded-full bg-[#CFE3EB]/85 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#003441]"
+                    className="rounded-full bg-[#E0E7FF]/85 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#1A1744]"
                   >
                     {ext}
                   </span>
@@ -917,8 +917,8 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
           </div>
 
           <div className="mt-5">
-            <label htmlFor="device-info" className="block text-xs font-bold text-[#003441]">
-              Device label <span className="font-normal text-[#0F4C5C]/65">(optional)</span>
+            <label htmlFor="device-info" className="block text-xs font-bold text-[#1A1744]">
+              Device label <span className="font-normal text-[#433878]/65">(optional)</span>
             </label>
             <input
               id="device-info"
@@ -927,26 +927,26 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
               value={deviceInfo}
               onChange={(e) => setDeviceInfo(e.target.value)}
               placeholder="e.g., OpenWrt x86 squashfs-combined or DVRF v0.3 MIPS"
-              className="glass-inset mt-1.5 w-full rounded-xl px-4 py-2.5 text-xs text-[#003441] placeholder-[#0F4C5C]/50 outline-none transition focus:bg-white/65 focus:ring-2 focus:ring-[#0F4C5C]/40"
+              className="glass-inset mt-1.5 w-full rounded-xl px-4 py-2.5 text-xs text-[#1A1744] placeholder-[#433878]/50 outline-none transition focus:bg-white/65 focus:ring-2 focus:ring-[#433878]/40"
             />
           </div>
 
           {isSubmitting && uploadStage && (
-            <div className="mt-4 flex items-center gap-2.5 rounded-xl bg-[#CFE3EB]/70 px-4 py-2.5 text-xs font-semibold text-[#003441] backdrop-blur-md">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-[#0F4C5C]" />
+            <div className="mt-4 flex items-center gap-2.5 rounded-xl bg-[#E0E7FF]/70 px-4 py-2.5 text-xs font-semibold text-[#1A1744] backdrop-blur-md">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-[#433878]" />
               <span>{uploadStage}</span>
             </div>
           )}
 
           {error && (
-            <div className="mt-4 rounded-xl bg-[#FBEAE8]/90 px-4 py-2.5 text-xs font-semibold text-[#8C3B35] ring-1 ring-[#E8A5A0]/50">
+            <div className="mt-4 rounded-xl bg-[#FFE4E6]/90 px-4 py-2.5 text-xs font-semibold text-[#9F1239] ring-1 ring-[#F43F5E]/50">
               {error}
             </div>
           )}
         </div>
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/65 pt-5">
-          <span className="text-[11px] font-medium text-[#0F4C5C]/85">
+          <span className="text-[11px] font-medium text-[#433878]/85">
             Read-only input · Sanitized evidence · Static inspection
           </span>
           <motion.button
@@ -954,7 +954,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
             whileHover={!isSubmitting && selectedFile ? { scale: 1.02 } : undefined}
             whileTap={!isSubmitting && selectedFile ? { scale: 0.97 } : undefined}
             disabled={isSubmitting || !selectedFile}
-            className="rounded-xl bg-[#003441] px-6 py-2.5 text-xs font-bold text-white shadow-[0_8px_20px_rgba(0,52,65,0.24)] transition hover:bg-[#0F4C5C] disabled:bg-[#CFE3EB]/75 disabled:text-[#0F4C5C] disabled:shadow-none"
+            className="btn-aurora rounded-xl px-6 py-2.5 text-xs font-bold"
           >
             {isSubmitting ? uploadStage || "Uploading..." : "Start Static Scan"}
           </motion.button>
@@ -991,14 +991,14 @@ function CandidateSelector({ candidates, onSelectCandidate, isSubmitting }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <Eyebrow>Action Required · Candidate Selection</Eyebrow>
-          <h3 className="mt-1 text-base font-extrabold text-[#003441]">
+          <h3 className="mt-1 text-base font-extrabold text-[#1A1744]">
             Choose which firmware image to analyze
           </h3>
-          <p className="mt-1 text-xs text-[#0F4C5C]/80">
+          <p className="mt-1 text-xs text-[#433878]/80">
             Multiple valid router firmware candidates were discovered inside the uploaded archive. IronRoot never merges images or guesses automatically.
           </p>
         </div>
-        <span className="rounded-full bg-[#FDF0E3]/90 px-3 py-1 font-mono text-xs font-semibold text-[#8A4E1F] tabular-nums">
+        <span className="rounded-full bg-[#FFEDD5]/90 px-3 py-1 font-mono text-xs font-semibold text-[#9A3412] tabular-nums">
           {candidates.length} candidates
         </span>
       </div>
@@ -1012,7 +1012,7 @@ function CandidateSelector({ candidates, onSelectCandidate, isSubmitting }) {
               whileHover={{ y: -2 }}
               className={`flex cursor-pointer items-start gap-3 rounded-2xl p-4 transition ${
                 isChosen
-                  ? "bg-[#CFE3EB]/55 ring-1 ring-[#003441]/55 backdrop-blur-md"
+                  ? "bg-[#E0E7FF]/55 ring-1 ring-[#1A1744]/55 backdrop-blur-md"
                   : "glass-inset hover:bg-white/50"
               }`}
             >
@@ -1022,20 +1022,20 @@ function CandidateSelector({ candidates, onSelectCandidate, isSubmitting }) {
                 value={cand.candidate_id}
                 checked={isChosen}
                 onChange={() => setChosenId(cand.candidate_id)}
-                className="mt-1 h-4 w-4 accent-[#003441]"
+                className="mt-1 h-4 w-4 accent-[#1A1744]"
               />
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="break-all font-mono text-xs font-bold text-[#003441]">{cand.filename}</span>
-                  <span className="rounded-full bg-[#CFE3EB]/85 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#003441]">
+                  <span className="break-all font-mono text-xs font-bold text-[#1A1744]">{cand.filename}</span>
+                  <span className="rounded-full bg-[#E0E7FF]/85 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#1A1744]">
                     {cand.detected_format}
                   </span>
-                  <span className="glass-pill rounded-full px-2 py-0.5 font-mono text-[10px] text-[#0F4C5C] tabular-nums">
+                  <span className="glass-pill rounded-full px-2 py-0.5 font-mono text-[10px] text-[#433878] tabular-nums">
                     {formatBytes(cand.file_size)}
                   </span>
                 </div>
-                <p className="break-all font-mono text-[11px] text-[#0F4C5C]">Path: {cand.relative_path}</p>
-                <p className="break-all font-mono text-[10px] text-[#0F4C5C]/75">SHA-256: {cand.sha256}</p>
+                <p className="break-all font-mono text-[11px] text-[#433878]">Path: {cand.relative_path}</p>
+                <p className="break-all font-mono text-[10px] text-[#433878]/75">SHA-256: {cand.sha256}</p>
               </div>
             </motion.label>
           );
@@ -1043,7 +1043,7 @@ function CandidateSelector({ candidates, onSelectCandidate, isSubmitting }) {
       </div>
 
       {error && (
-        <div className="mt-4 rounded-xl bg-[#FBEAE8]/90 px-3.5 py-2 text-xs font-semibold text-[#8C3B35]">
+        <div className="mt-4 rounded-xl bg-[#FFE4E6]/90 px-3.5 py-2 text-xs font-semibold text-[#9F1239]">
           {error}
         </div>
       )}
@@ -1053,7 +1053,7 @@ function CandidateSelector({ candidates, onSelectCandidate, isSubmitting }) {
           type="button"
           onClick={handleConfirm}
           disabled={!chosenId || isSubmitting}
-          className="rounded-xl bg-[#003441] px-5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#0F4C5C] disabled:bg-[#CFE3EB]/75 disabled:text-[#0F4C5C]"
+          className="btn-aurora rounded-xl px-5 py-2 text-xs font-bold"
         >
           {isSubmitting ? "Starting Analysis..." : "Analyze Selected Firmware"}
         </button>
@@ -1070,14 +1070,14 @@ function FindingInspector({ finding, checkedSteps, onToggleStep }) {
   if (!finding) {
     return (
       <GlassCard className="min-h-[340px] items-center justify-center rounded-2xl p-8 text-center">
-        <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-[#CFE3EB]/70 text-[#003441]">
+        <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-[#E0E7FF]/70 text-[#1A1744]">
           <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="11" cy="11" r="7" />
             <path d="M20 20l-3.5-3.5" />
           </svg>
         </div>
-        <h4 className="text-sm font-bold text-[#003441]">Select a finding to inspect</h4>
-        <p className="mx-auto mt-1 max-w-xs text-xs text-[#0F4C5C]/75">
+        <h4 className="text-sm font-bold text-[#1A1744]">Select a finding to inspect</h4>
+        <p className="mx-auto mt-1 max-w-xs text-xs text-[#433878]/75">
           View separate risk fields, sanitized evidence, developer remediation checklist, and verification steps here.
         </p>
       </GlassCard>
@@ -1102,11 +1102,11 @@ function FindingInspector({ finding, checkedSteps, onToggleStep }) {
         <div className="flex flex-wrap items-start justify-between gap-2 border-b border-white/65 pb-4">
           <div className="min-w-0">
             <Eyebrow>{CATEGORY_LABEL[finding.category] || finding.category}</Eyebrow>
-            <h4 className="mt-1 break-all font-mono text-sm font-bold text-[#003441]">
+            <h4 className="mt-1 break-all font-mono text-sm font-bold text-[#1A1744]">
               {finding.finding_id}
             </h4>
           </div>
-          <span className="glass-pill shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold text-[#0F4C5C]">
+          <span className="glass-pill shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold text-[#433878]">
             {finding.status === "verified" ? "Verified" : "Requires review"}
           </span>
         </div>
@@ -1114,7 +1114,7 @@ function FindingInspector({ finding, checkedSteps, onToggleStep }) {
         {/* 3 Separate Risk Dimension Tiles (never collapsed) */}
         <div className="mt-4 grid grid-cols-3 gap-2.5">
           <div className="glass-inset rounded-xl p-2.5 text-center">
-            <div className="text-[9px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">Severity</div>
+            <div className="text-[9px] font-bold uppercase tracking-wider text-[#433878]/75">Severity</div>
             <div className="mt-1.5">
               <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${SEVERITY_BADGE_CLASS[finding.severity] || SEVERITY_BADGE_CLASS.unknown}`}>
                 {finding.severity}
@@ -1122,12 +1122,12 @@ function FindingInspector({ finding, checkedSteps, onToggleStep }) {
             </div>
           </div>
           <div className="glass-inset rounded-xl p-2.5 text-center">
-            <div className="text-[9px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">Confidence</div>
-            <div className="mt-1.5 text-xs font-extrabold capitalize text-[#003441]">{finding.confidence}</div>
+            <div className="text-[9px] font-bold uppercase tracking-wider text-[#433878]/75">Confidence</div>
+            <div className="mt-1.5 text-xs font-extrabold capitalize text-[#1A1744]">{finding.confidence}</div>
           </div>
           <div className="glass-inset rounded-xl p-2.5 text-center">
-            <div className="text-[9px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">Priority</div>
-            <div className="mt-1.5 font-mono text-xs font-extrabold text-[#003441]">
+            <div className="text-[9px] font-bold uppercase tracking-wider text-[#433878]/75">Priority</div>
+            <div className="mt-1.5 font-mono text-xs font-extrabold text-[#1A1744]">
               {String(finding.priority).split(" ")[0]}
             </div>
           </div>
@@ -1135,7 +1135,7 @@ function FindingInspector({ finding, checkedSteps, onToggleStep }) {
 
         {/* Priority Reasoning */}
         {finding.priority_reason && (
-          <div className="mt-4 rounded-xl bg-[#CFE3EB]/45 px-3.5 py-2.5 text-[11px] leading-relaxed text-[#003441] ring-1 ring-white/60 backdrop-blur-md">
+          <div className="mt-4 rounded-xl bg-[#E0E7FF]/45 px-3.5 py-2.5 text-[11px] leading-relaxed text-[#1A1744] ring-1 ring-white/60 backdrop-blur-md">
             <strong className="font-bold">Why this priority: </strong>
             {finding.priority_reason}
           </div>
@@ -1144,38 +1144,38 @@ function FindingInspector({ finding, checkedSteps, onToggleStep }) {
         {/* Sanitized Evidence Block */}
         <div className="mt-4">
           <div className="mb-1.5 flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#433878]">
               Sanitized Evidence
             </span>
             <CopyButton value={finding.evidence} label="Copy evidence" />
           </div>
-          <div className="glass-terminal break-words rounded-xl p-3.5 font-mono text-[11px] leading-relaxed text-[#F9F9FA]">
+          <div className="glass-terminal break-words rounded-xl p-3.5 font-mono text-[11px] leading-relaxed text-[#F4F5FF]">
             {finding.evidence}
           </div>
         </div>
 
         {/* Remediation Summary */}
         <div className="mt-4">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#433878]">
             Recommended Remediation
           </div>
-          <p className="mt-1 text-xs leading-relaxed text-[#003441]">{finding.remediation}</p>
+          <p className="mt-1 text-xs leading-relaxed text-[#1A1744]">{finding.remediation}</p>
         </div>
 
         {/* Interactive Developer Remediation Checklist */}
         {checklist.length > 0 && (
           <div className="mt-4">
             <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#433878]">
                 Developer Checklist
               </span>
-              <span className="glass-pill rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#003441] tabular-nums">
+              <span className="glass-pill rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#1A1744] tabular-nums">
                 {completedCount}/{checklist.length} done
               </span>
             </div>
             <div className="mb-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/45">
               <motion.div
-                className="h-full rounded-full bg-[#003441]"
+                className="h-full rounded-full bg-[#1A1744]"
                 initial={{ width: 0 }}
                 animate={{ width: `${checklistPct}%` }}
                 transition={{ duration: 0.25, ease: "easeOut" }}
@@ -1192,12 +1192,12 @@ function FindingInspector({ finding, checkedSteps, onToggleStep }) {
                       onClick={() => onToggleStep(finding.finding_id, idx)}
                       className={`flex w-full items-start gap-2.5 rounded-xl px-3 py-2 text-left text-[11px] leading-snug transition ${
                         done
-                          ? "bg-[#CFE3EB]/35 ring-1 ring-[#0F4C5C]/20"
+                          ? "bg-[#E0E7FF]/35 ring-1 ring-[#433878]/20"
                           : "glass-inset hover:bg-white/55"
                       }`}
                     >
                       <CheckDot checked={done} />
-                      <span className={done ? "text-[#0F4C5C]/55 line-through" : "text-[#003441]"}>
+                      <span className={done ? "text-[#433878]/55 line-through" : "text-[#1A1744]"}>
                         {step}
                       </span>
                     </motion.button>
@@ -1211,10 +1211,10 @@ function FindingInspector({ finding, checkedSteps, onToggleStep }) {
         {/* Verification Steps */}
         {finding.verification_steps?.length > 0 && (
           <div className="glass-inset mt-4 rounded-xl p-3.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#433878]">
               How to Verify Fix
             </div>
-            <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-[#003441]">
+            <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-[#1A1744]">
               {finding.verification_steps.map((v, idx) => (
                 <li key={idx}>{v}</li>
               ))}
@@ -1242,16 +1242,16 @@ function ValidationPanel({ validation, loading, error, onRefresh }) {
     <section id="metrics-section" className="mt-10 scroll-mt-24 border-t border-white/70 pt-8">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-lg font-extrabold tracking-tight text-[#003441]">
+          <h2 className="text-lg font-extrabold tracking-tight text-[#1A1744]">
             Live Telemetry &amp; Evaluation Metrics
           </h2>
-          <p className="mt-0.5 text-xs text-[#0F4C5C]/80">
+          <p className="mt-0.5 text-xs text-[#433878]/80">
             Real operational totals from SQLite alongside controlled-benchmark accuracy metrics.
           </p>
         </div>
         <div className="flex items-center gap-2">
           {bench?.executed_at && (
-            <span className="glass-pill hidden rounded-full px-3 py-1 text-[10px] font-semibold text-[#003441] sm:inline-flex">
+            <span className="glass-pill hidden rounded-full px-3 py-1 text-[10px] font-semibold text-[#1A1744] sm:inline-flex">
               Benchmark run: {formatTimestamp(bench.executed_at)}
             </span>
           )}
@@ -1260,7 +1260,7 @@ function ValidationPanel({ validation, loading, error, onRefresh }) {
             whileTap={{ scale: 0.96 }}
             onClick={onRefresh}
             disabled={loading}
-            className="glass-pill rounded-xl px-3.5 py-1.5 text-xs font-semibold text-[#003441] transition hover:bg-white/75 disabled:opacity-50"
+            className="glass-pill rounded-xl px-3.5 py-1.5 text-xs font-semibold text-[#1A1744] transition hover:bg-white/75 disabled:opacity-50"
           >
             {loading ? "Refreshing..." : "Refresh"}
           </motion.button>
@@ -1268,7 +1268,7 @@ function ValidationPanel({ validation, loading, error, onRefresh }) {
       </div>
 
       {error && (
-        <div className="mb-4 rounded-xl bg-[#FBEAE8]/90 px-4 py-2.5 text-xs font-semibold text-[#8C3B35]">
+        <div className="mb-4 rounded-xl bg-[#FFE4E6]/90 px-4 py-2.5 text-xs font-semibold text-[#9F1239]">
           {error}
         </div>
       )}
@@ -1276,37 +1276,37 @@ function ValidationPanel({ validation, loading, error, onRefresh }) {
       {/* Real Live SQLite Metrics + Mandatory Benchmark FPR & Precision */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         <GlassCard tilt className="rounded-2xl p-4">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#433878]/75">
             Live Extraction Rate
           </div>
-          <div className="mt-1.5 text-2xl font-extrabold text-[#003441] tabular-nums">
+          <div className="mt-1.5 text-2xl font-extrabold text-[#1A1744] tabular-nums">
             {op ? formatRate(op.extraction_success_rate) : "—"}
           </div>
-          <div className="mt-1 text-[11px] text-[#0F4C5C]/85 tabular-nums">
+          <div className="mt-1 text-[11px] text-[#433878]/85 tabular-nums">
             {op ? `${op.extraction_succeeded}/${op.extraction_attempted} live scans` : "—"}
           </div>
           {bench && (
-            <div className="mt-0.5 text-[10px] text-[#0F4C5C]/70 tabular-nums">
+            <div className="mt-0.5 text-[10px] text-[#433878]/70 tabular-nums">
               Benchmark: {formatRate(bench.extraction_success_rate)} ({bench.extraction_succeeded}/{bench.extraction_attempted})
             </div>
           )}
         </GlassCard>
 
         <GlassCard tilt className="rounded-2xl p-4">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#433878]/75">
             Live Scan Duration
           </div>
-          <div className="mt-1.5 text-2xl font-extrabold text-[#003441] tabular-nums">
+          <div className="mt-1.5 text-2xl font-extrabold text-[#1A1744] tabular-nums">
             {op?.duration_stats?.latest_seconds != null
               ? formatDuration(op.duration_stats.latest_seconds)
               : "—"}
           </div>
-          <div className="mt-1 text-[11px] text-[#0F4C5C]/85 tabular-nums">
+          <div className="mt-1 text-[11px] text-[#433878]/85 tabular-nums">
             {op?.duration_stats?.average_seconds != null
               ? `Avg: ${formatDuration(op.duration_stats.average_seconds)}`
               : "No completed scans yet"}
           </div>
-          <div className="mt-0.5 text-[10px] text-[#0F4C5C]/70 tabular-nums">
+          <div className="mt-0.5 text-[10px] text-[#433878]/70 tabular-nums">
             {op?.duration_stats?.count > 0
               ? `Across ${op.duration_stats.count} scan(s)`
               : "From SQLite telemetry"}
@@ -1314,45 +1314,45 @@ function ValidationPanel({ validation, loading, error, onRefresh }) {
         </GlassCard>
 
         <GlassCard tilt className="rounded-2xl p-4">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#433878]/75">
             Live Findings
           </div>
-          <div className="mt-1.5 text-2xl font-extrabold text-[#003441] tabular-nums">
+          <div className="mt-1.5 text-2xl font-extrabold text-[#1A1744] tabular-nums">
             {op ? (op.total_findings ?? 0).toLocaleString() : "—"}
           </div>
-          <div className="mt-1 text-[11px] text-[#0F4C5C]/85 tabular-nums">
+          <div className="mt-1 text-[11px] text-[#433878]/85 tabular-nums">
             {op ? `${op.scans_completed ?? 0} completed scan(s)` : "—"}
           </div>
-          <div className="mt-0.5 text-[10px] text-[#0F4C5C]/70">Stored in SQLite</div>
+          <div className="mt-0.5 text-[10px] text-[#433878]/70">Stored in SQLite</div>
         </GlassCard>
 
         <GlassCard tilt className="rounded-2xl p-4">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#433878]/75">
             Benchmark FPR
           </div>
-          <div className="mt-1.5 text-2xl font-extrabold text-[#003441] tabular-nums">
+          <div className="mt-1.5 text-2xl font-extrabold text-[#1A1744] tabular-nums">
             {bench ? formatRate(bench.controlled_fpr) : "—"}
           </div>
-          <div className="mt-1 text-[11px] text-[#0F4C5C]/85 tabular-nums">
+          <div className="mt-1 text-[11px] text-[#433878]/85 tabular-nums">
             {bench
               ? `TP: ${bench.true_positive_count} · FP: ${bench.false_positive_count} · TN: ${bench.controlled_true_negatives}`
               : "—"}
           </div>
-          <div className="mt-0.5 text-[10px] text-[#0F4C5C]/70 tabular-nums">
+          <div className="mt-0.5 text-[10px] text-[#433878]/70 tabular-nums">
             {bench ? `FP / (FP + TN) · ${bench.controlled_benign_units} benign` : "Labelled fixtures"}
           </div>
         </GlassCard>
 
         <GlassCard tilt variant="dark" className="col-span-2 rounded-2xl p-4 text-white lg:col-span-1">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#CFE3EB]">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#E0E7FF]">
             Precision
           </div>
           <div className="mt-1.5 text-2xl font-extrabold tabular-nums">
             {bench ? formatRate(bench.precision) : "—"}
           </div>
-          <div className="mt-1 text-[11px] text-[#CFE3EB]/85">Formula: TP / (TP + FP)</div>
+          <div className="mt-1 text-[11px] text-[#E0E7FF]/85">Formula: TP / (TP + FP)</div>
           {archs.length > 0 && (
-            <div className="mt-1.5 inline-flex w-fit rounded-full bg-white/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#CFE3EB]">
+            <div className="mt-1.5 inline-flex w-fit rounded-full bg-white/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#E0E7FF]">
               {archs.join(" · ")}
             </div>
           )}
@@ -1365,26 +1365,26 @@ function ValidationPanel({ validation, loading, error, onRefresh }) {
           <Eyebrow>Archive Operational Telemetry</Eyebrow>
           <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
             <div className="glass-inset rounded-xl p-3">
-              <div className="text-[10px] text-[#0F4C5C]/75">Extraction rate</div>
-              <div className="mt-0.5 font-mono text-base font-bold text-[#003441] tabular-nums">
+              <div className="text-[10px] text-[#433878]/75">Extraction rate</div>
+              <div className="mt-0.5 font-mono text-base font-bold text-[#1A1744] tabular-nums">
                 {formatRate(am.archive_extraction_success_rate)} ({am.archive_completed}/{am.archive_attempted})
               </div>
             </div>
             <div className="glass-inset rounded-xl p-3">
-              <div className="text-[10px] text-[#0F4C5C]/75">Discovery rate</div>
-              <div className="mt-0.5 font-mono text-base font-bold text-[#003441] tabular-nums">
+              <div className="text-[10px] text-[#433878]/75">Discovery rate</div>
+              <div className="mt-0.5 font-mono text-base font-bold text-[#1A1744] tabular-nums">
                 {formatRate(am.firmware_discovery_success_rate)}
               </div>
             </div>
             <div className="glass-inset rounded-xl p-3">
-              <div className="text-[10px] text-[#0F4C5C]/75">Security rejections</div>
-              <div className="mt-0.5 font-mono text-base font-bold text-[#8C3B35] tabular-nums">
+              <div className="text-[10px] text-[#433878]/75">Security rejections</div>
+              <div className="mt-0.5 font-mono text-base font-bold text-[#9F1239] tabular-nums">
                 {am.archive_security_rejected}
               </div>
             </div>
             <div className="glass-inset rounded-xl p-3">
-              <div className="text-[10px] text-[#0F4C5C]/75">Unsupported / failed</div>
-              <div className="mt-0.5 font-mono text-base font-bold text-[#003441] tabular-nums">
+              <div className="text-[10px] text-[#433878]/75">Unsupported / failed</div>
+              <div className="mt-0.5 font-mono text-base font-bold text-[#1A1744] tabular-nums">
                 {(am.archive_unsupported ?? 0) + (am.archive_failed ?? 0)}
               </div>
             </div>
@@ -1679,11 +1679,11 @@ export default function Dashboard() {
   const stDisplay = STATUS_DISPLAY[scan?.status] || STATUS_DISPLAY.queued;
   const invTotal = scan?.inventory_summary?.total ?? 0;
   const invSegments = [
-    { label: "Bin", full: "Binaries", count: scan?.inventory_summary?.binary ?? 0, color: "#003441" },
-    { label: "Cfg", full: "Config / Text", count: scan?.inventory_summary?.config_text ?? 0, color: "#0F4C5C" },
-    { label: "Lib", full: "Libraries", count: scan?.inventory_summary?.library ?? 0, color: "#94A3B8" },
-    { label: "Web", full: "Web Resources", count: scan?.inventory_summary?.web_resource ?? 0, color: "#F0B88A" },
-    { label: "Other", full: "Other Files", count: scan?.inventory_summary?.other ?? 0, color: "#CFE3EB" },
+    { label: "Bin", full: "Binaries", count: scan?.inventory_summary?.binary ?? 0, color: "#1A1744" },
+    { label: "Cfg", full: "Config / Text", count: scan?.inventory_summary?.config_text ?? 0, color: "#4F46E5" },
+    { label: "Lib", full: "Libraries", count: scan?.inventory_summary?.library ?? 0, color: "#7C3AED" },
+    { label: "Web", full: "Web Resources", count: scan?.inventory_summary?.web_resource ?? 0, color: "#06B6D4" },
+    { label: "Other", full: "Other Files", count: scan?.inventory_summary?.other ?? 0, color: "#A5B4FC" },
   ];
   const activeInvSeg = invSegments.find((s) => s.label === hoveredInvLabel) || null;
 
@@ -1718,7 +1718,7 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="relative min-h-screen text-[#003441]">
+    <div className="relative min-h-screen text-[#1A1744]">
       <AmbientGlassBackdrop />
 
       {/* Floating Transparent Glass Header */}
@@ -1730,13 +1730,13 @@ export default function Dashboard() {
               alt="IronRoot logo"
               whileHover={{ rotate: -4, scale: 1.06 }}
               transition={{ type: "spring", stiffness: 360, damping: 20 }}
-              className="h-10 w-10 cursor-pointer rounded-xl object-cover shadow-[0_6px_18px_rgba(0,52,65,0.22)] ring-1 ring-white/75"
+              className="h-10 w-10 cursor-pointer rounded-xl object-cover shadow-[0_6px_18px_rgba(79,70,229,0.28)] ring-1 ring-white/75"
             />
             <div>
-              <div className="text-base font-extrabold leading-tight tracking-tight text-[#003441]">
+              <div className="text-base font-extrabold leading-tight tracking-tight text-[#1A1744]">
                 IronRoot
               </div>
-              <div className="text-[11px] font-medium text-[#0F4C5C]/75">
+              <div className="text-[11px] font-medium text-[#433878]/75">
                 Static Firmware Security
               </div>
             </div>
@@ -1755,7 +1755,7 @@ export default function Dashboard() {
                   key={navItem.id}
                   type="button"
                   onClick={() => scrollToSection(navItem.id)}
-                  className="rounded-lg px-3 py-1 text-[11px] font-semibold text-[#0F4C5C] transition hover:bg-white/65 hover:text-[#003441]"
+                  className="rounded-lg px-3 py-1 text-[11px] font-semibold text-[#433878] transition hover:bg-white/65 hover:text-[#1A1744]"
                 >
                   {navItem.label}
                 </button>
@@ -1769,14 +1769,14 @@ export default function Dashboard() {
                 type="button"
                 whileTap={{ scale: 0.96 }}
                 onClick={handleReset}
-                className="glass-pill rounded-xl px-3.5 py-1.5 text-xs font-semibold text-[#003441] transition hover:bg-white/80"
+                className="glass-pill rounded-xl px-3.5 py-1.5 text-xs font-semibold text-[#1A1744] transition hover:bg-white/80"
               >
                 New Scan
               </motion.button>
             )}
-            <span className="glass-pill inline-flex items-center gap-2 rounded-full bg-[#CFE3EB]/65 px-3.5 py-1.5 text-xs font-semibold text-[#003441]">
+            <span className="glass-pill inline-flex items-center gap-2 rounded-full bg-[#E0E7FF]/65 px-3.5 py-1.5 text-xs font-semibold text-[#1A1744]">
               <motion.span
-                className="h-2 w-2 rounded-full bg-[#0F4C5C]"
+                className="h-2 w-2 rounded-full bg-[#433878]"
                 animate={{ opacity: [1, 0.4, 1], scale: [1, 1.18, 1] }}
                 transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
               />
@@ -1789,14 +1789,14 @@ export default function Dashboard() {
       <main className="mx-auto max-w-[1440px] px-4 py-7 sm:px-6 lg:px-8">
         {/* Backend Connectivity Alert */}
         {connError && (
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FBEAE8]/85 px-5 py-3.5 text-xs text-[#8C3B35] ring-1 ring-[#E8A5A0]/60 backdrop-blur-xl">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FFE4E6]/85 px-5 py-3.5 text-xs text-[#9F1239] ring-1 ring-[#F43F5E]/60 backdrop-blur-xl">
             <span>
               <strong>Backend connectivity issue:</strong> {connError}
             </span>
             <button
               type="button"
               onClick={loadBootstrap}
-              className="rounded-xl bg-[#003441] px-3.5 py-1.5 font-semibold text-white hover:bg-[#0F4C5C]"
+              className="btn-aurora rounded-xl px-3.5 py-1.5 font-semibold"
             >
               Retry Connection
             </button>
@@ -1823,10 +1823,10 @@ export default function Dashboard() {
                       {stDisplay.label}
                     </span>
                   </div>
-                  <h2 className="mt-1.5 break-all font-mono text-lg font-bold text-[#003441]">
+                  <h2 className="mt-1.5 break-all font-mono text-lg font-bold text-[#1A1744]">
                     {scan.filename}
                   </h2>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-[#0F4C5C]">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-[#433878]">
                     <span className="font-mono">SHA-256: {scan.sha256.slice(0, 24)}…</span>
                     <CopyButton value={scan.sha256} label="Copy SHA-256" />
                     <span>·</span>
@@ -1838,11 +1838,11 @@ export default function Dashboard() {
                       </>
                     )}
                   </div>
-                  <p className="mt-2 text-xs font-medium text-[#003441]">{scan.stage_message}</p>
+                  <p className="mt-2 text-xs font-medium text-[#1A1744]">{scan.stage_message}</p>
                 </div>
 
                 <div className="flex flex-col items-end gap-2">
-                  <span className="glass-inset rounded-xl px-3.5 py-1.5 font-mono text-lg font-extrabold text-[#003441] tabular-nums">
+                  <span className="glass-inset rounded-xl px-3.5 py-1.5 font-mono text-lg font-extrabold text-[#1A1744] tabular-nums">
                     {scan.progress}%
                   </span>
                   {RESULTS_STATUSES.has(scan.status) && (
@@ -1850,7 +1850,7 @@ export default function Dashboard() {
                       type="button"
                       whileTap={{ scale: 0.96 }}
                       onClick={() => workbenchRef.current?.scrollIntoView({ behavior: "smooth" })}
-                      className="rounded-xl bg-[#003441] px-3.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition hover:bg-[#0F4C5C]"
+                      className="btn-aurora rounded-xl px-3.5 py-1.5 text-[11px] font-semibold"
                     >
                       Jump to Findings ↓
                     </motion.button>
@@ -1862,10 +1862,10 @@ export default function Dashboard() {
                 <motion.div
                   className={`h-full rounded-full ${
                     scan.status === "failed"
-                      ? "bg-[#E8A5A0]"
+                      ? "bg-[#F43F5E]"
                       : scan.progress < 100
-                      ? "progress-sheen bg-[#003441]"
-                      : "bg-[#003441]"
+                      ? "progress-sheen bg-gradient-to-r from-[#4F46E5] via-[#7C3AED] to-[#06B6D4]"
+                      : "bg-gradient-to-r from-[#4F46E5] via-[#7C3AED] to-[#06B6D4]"
                   }`}
                   initial={{ width: 0 }}
                   animate={{ width: `${Math.min(100, Math.max(0, scan.progress))}%` }}
@@ -1886,14 +1886,14 @@ export default function Dashboard() {
                   <div>
                     <Eyebrow>File Inventory</Eyebrow>
                     <div className="mt-2 flex items-baseline gap-2">
-                      <span className="text-3xl font-extrabold text-[#003441] tabular-nums">
+                      <span className="text-3xl font-extrabold text-[#1A1744] tabular-nums">
                         <CountUp value={invTotal} />
                       </span>
-                      <span className="text-xs text-[#0F4C5C]/75">extracted</span>
+                      <span className="text-xs text-[#433878]/75">extracted</span>
                     </div>
                   </div>
                   {activeInvSeg && invTotal > 0 && (
-                    <span className="glass-pill rounded-full px-2 py-0.5 font-mono text-[10px] font-bold text-[#003441] tabular-nums">
+                    <span className="glass-pill rounded-full px-2 py-0.5 font-mono text-[10px] font-bold text-[#1A1744] tabular-nums">
                       {activeInvSeg.full}: {Math.round((activeInvSeg.count / invTotal) * 100)}%
                     </span>
                   )}
@@ -1918,7 +1918,7 @@ export default function Dashboard() {
                         ) : null
                       )}
                   </div>
-                  <div className="mt-2.5 flex flex-wrap gap-x-2.5 gap-y-1 text-[11px] text-[#0F4C5C] tabular-nums">
+                  <div className="mt-2.5 flex flex-wrap gap-x-2.5 gap-y-1 text-[11px] text-[#433878] tabular-nums">
                     {invSegments.map((seg) => (
                       <button
                         key={seg.label}
@@ -1926,11 +1926,11 @@ export default function Dashboard() {
                         onMouseEnter={() => setHoveredInvLabel(seg.label)}
                         onMouseLeave={() => setHoveredInvLabel(null)}
                         className={`inline-flex items-center gap-1 rounded-md px-1 py-0.5 transition ${
-                          hoveredInvLabel === seg.label ? "bg-white/60 text-[#003441]" : ""
+                          hoveredInvLabel === seg.label ? "bg-white/60 text-[#1A1744]" : ""
                         }`}
                       >
                         <span className="h-2 w-2 rounded-full" style={{ backgroundColor: seg.color }} />
-                        {seg.label}: <strong className="text-[#003441]">{seg.count}</strong>
+                        {seg.label}: <strong className="text-[#1A1744]">{seg.count}</strong>
                       </button>
                     ))}
                   </div>
@@ -1943,28 +1943,28 @@ export default function Dashboard() {
                 <div className="flex flex-1 flex-col justify-between">
                 <Eyebrow>Isolation &amp; Timing</Eyebrow>
                 <div className="my-2 flex items-center gap-3">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#003441] text-white shadow-sm">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#1A1744] text-white shadow-sm">
                     <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                       <rect x="4" y="11" width="16" height="10" rx="2" />
                       <path d="M8 11V7a4 4 0 018 0v4" />
                     </svg>
                   </div>
                   <div>
-                    <div className="text-sm font-extrabold text-[#003441]">
+                    <div className="text-sm font-extrabold text-[#1A1744]">
                       {scan.isolation_mode === "docker_isolated" || scan.archive_metadata?.isolation_mode === "docker_isolated"
                         ? "Docker Isolated"
                         : scan.isolation_mode?.startsWith("unisolated_")
                         ? "Unisolated Dev Mode"
                         : "Pending"}
                     </div>
-                    <div className="font-mono text-[11px] text-[#0F4C5C]/80">
+                    <div className="font-mono text-[11px] text-[#433878]/80">
                       {scan.extractor_engine || "Static analysis only"}
                     </div>
                   </div>
                 </div>
                 <div className="flex items-center justify-between border-t border-white/60 pt-2.5 text-xs">
-                  <span className="text-[#0F4C5C]/75">Elapsed duration</span>
-                  <span className="font-mono font-bold text-[#003441] tabular-nums">
+                  <span className="text-[#433878]/75">Elapsed duration</span>
+                  <span className="font-mono font-bold text-[#1A1744] tabular-nums">
                     {formatDuration(scan.duration_seconds)}
                   </span>
                 </div>
@@ -1977,10 +1977,10 @@ export default function Dashboard() {
                 <div>
                   <Eyebrow>Findings Discovered</Eyebrow>
                   <div className="mt-2 flex items-baseline gap-2">
-                    <span className="text-3xl font-extrabold text-[#003441] tabular-nums">
+                    <span className="text-3xl font-extrabold text-[#1A1744] tabular-nums">
                       {totalFindings !== null ? <CountUp value={totalFindings} /> : "—"}
                     </span>
-                    <span className="text-xs text-[#0F4C5C]/75">
+                    <span className="text-xs text-[#433878]/75">
                       {totalFindings !== null ? "total items" : "unavailable"}
                     </span>
                   </div>
@@ -1990,27 +1990,27 @@ export default function Dashboard() {
                     <button
                       type="button"
                       onClick={() => jumpToSeverity("critical")}
-                      className="rounded-full bg-[#FBEAE8]/90 px-2.5 py-0.5 text-[11px] font-bold text-[#8C3B35] ring-1 ring-[#E8A5A0]/50 transition hover:scale-105 tabular-nums"
+                      className="rounded-full bg-[#FFE4E6]/90 px-2.5 py-0.5 text-[11px] font-bold text-[#9F1239] ring-1 ring-[#F43F5E]/50 transition hover:scale-105 tabular-nums"
                     >
                       {severityCounts.critical || 0} Critical
                     </button>
                     <button
                       type="button"
                       onClick={() => jumpToSeverity("high")}
-                      className="rounded-full bg-[#FDF0E3]/90 px-2.5 py-0.5 text-[11px] font-bold text-[#8A4E1F] ring-1 ring-[#F0B88A]/50 transition hover:scale-105 tabular-nums"
+                      className="rounded-full bg-[#FFEDD5]/90 px-2.5 py-0.5 text-[11px] font-bold text-[#9A3412] ring-1 ring-[#FB923C]/50 transition hover:scale-105 tabular-nums"
                     >
                       {severityCounts.high || 0} High
                     </button>
                     <button
                       type="button"
                       onClick={() => jumpToSeverity("medium")}
-                      className="rounded-full bg-[#CFE3EB]/85 px-2.5 py-0.5 text-[11px] font-bold text-[#003441] ring-1 ring-[#0F4C5C]/25 transition hover:scale-105 tabular-nums"
+                      className="rounded-full bg-[#E0E7FF]/85 px-2.5 py-0.5 text-[11px] font-bold text-[#1A1744] ring-1 ring-[#433878]/25 transition hover:scale-105 tabular-nums"
                     >
                       {severityCounts.medium || 0} Med
                     </button>
                   </div>
                 ) : (
-                  <p className="mt-3 text-[11px] text-[#0F4C5C]/75">
+                  <p className="mt-3 text-[11px] text-[#433878]/75">
                     Hidden so failures never look like zero vulnerabilities.
                   </p>
                 )}
@@ -2021,13 +2021,13 @@ export default function Dashboard() {
               <GlassCard tilt variant="dark" className="rounded-2xl p-5 text-white">
                 <div className="flex flex-1 items-center justify-between gap-4">
                 <div>
-                  <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#CFE3EB]">
+                  <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#E0E7FF]">
                     Live Extraction Rate
                   </div>
                   <div className="mt-1 text-3xl font-extrabold tabular-nums">
                     {extractionRateNum !== null ? `${extractionRateNum}%` : "N/A"}
                   </div>
-                  <div className="mt-1 text-[11px] text-[#CFE3EB]/80 tabular-nums">
+                  <div className="mt-1 text-[11px] text-[#E0E7FF]/80 tabular-nums">
                     {liveOp ? `${liveOp.extraction_succeeded}/${liveOp.extraction_attempted} live scans` : "SQLite telemetry"}
                   </div>
                 </div>
@@ -2043,7 +2043,7 @@ export default function Dashboard() {
                         endAngle={-270}
                         stroke="none"
                       >
-                        <Cell fill="#CFE3EB" />
+                        <Cell fill="#38BDF8" />
                         <Cell fill="rgba(255,255,255,0.16)" />
                       </Pie>
                     </PieChart>
@@ -2054,7 +2054,7 @@ export default function Dashboard() {
             </section>
 
             {pollError && (
-              <div className="rounded-2xl bg-[#FBEAE8]/85 px-4 py-3 text-xs font-semibold text-[#8C3B35] ring-1 ring-[#E8A5A0]/60 backdrop-blur-md">
+              <div className="rounded-2xl bg-[#FFE4E6]/85 px-4 py-3 text-xs font-semibold text-[#9F1239] ring-1 ring-[#F43F5E]/60 backdrop-blur-md">
                 {pollError}
               </div>
             )}
@@ -2066,23 +2066,23 @@ export default function Dashboard() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Eyebrow>Original Uploaded Archive</Eyebrow>
                     <div className="flex gap-1.5">
-                      <span className="rounded-full bg-[#CFE3EB]/85 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-[#003441]">
+                      <span className="rounded-full bg-[#E0E7FF]/85 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-[#1A1744]">
                         {scan.archive_metadata.detected_format}
                       </span>
                       {scan.archive_metadata.security_rejected && (
-                        <span className="rounded-full bg-[#FBEAE8]/90 px-2.5 py-0.5 text-[10px] font-bold text-[#8C3B35]">
+                        <span className="rounded-full bg-[#FFE4E6]/90 px-2.5 py-0.5 text-[10px] font-bold text-[#9F1239]">
                           Security Rejection
                         </span>
                       )}
                     </div>
                   </div>
-                  <div className="mt-2.5 grid grid-cols-2 gap-1.5 text-[11px] text-[#0F4C5C]">
-                    <span>Compressed: <strong className="text-[#003441]">{formatBytes(scan.archive_metadata.compressed_size)}</strong></span>
-                    <span>Extracted: <strong className="text-[#003441]">{formatBytes(scan.archive_metadata.actual_extracted_size)}</strong></span>
-                    <span>Entries: <strong className="text-[#003441]">{scan.archive_metadata.entries_count ?? "—"}</strong></span>
-                    <span>Candidates: <strong className="text-[#003441]">{scan.archive_metadata.candidate_count ?? "—"}</strong></span>
+                  <div className="mt-2.5 grid grid-cols-2 gap-1.5 text-[11px] text-[#433878]">
+                    <span>Compressed: <strong className="text-[#1A1744]">{formatBytes(scan.archive_metadata.compressed_size)}</strong></span>
+                    <span>Extracted: <strong className="text-[#1A1744]">{formatBytes(scan.archive_metadata.actual_extracted_size)}</strong></span>
+                    <span>Entries: <strong className="text-[#1A1744]">{scan.archive_metadata.entries_count ?? "—"}</strong></span>
+                    <span>Candidates: <strong className="text-[#1A1744]">{scan.archive_metadata.candidate_count ?? "—"}</strong></span>
                   </div>
-                  <div className="mt-2 break-all font-mono text-[10px] text-[#0F4C5C]/75">
+                  <div className="mt-2 break-all font-mono text-[10px] text-[#433878]/75">
                     Archive SHA-256: {scan.archive_metadata.archive_sha256}
                   </div>
                 </GlassCard>
@@ -2091,20 +2091,20 @@ export default function Dashboard() {
                   <GlassCard className="rounded-2xl p-5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Eyebrow>Selected Firmware Image</Eyebrow>
-                      <span className="rounded-full bg-[#CFE3EB]/85 px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#003441]">
+                      <span className="rounded-full bg-[#E0E7FF]/85 px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#1A1744]">
                         {scan.firmware_metadata.detected_format}
                       </span>
                     </div>
-                    <div className="mt-2.5 space-y-1 text-[11px] text-[#0F4C5C]">
+                    <div className="mt-2.5 space-y-1 text-[11px] text-[#433878]">
                       <div className="break-all">
-                        File: <strong className="font-mono text-[#003441]">{scan.firmware_metadata.filename}</strong> ({formatBytes(scan.firmware_metadata.file_size)})
+                        File: <strong className="font-mono text-[#1A1744]">{scan.firmware_metadata.filename}</strong> ({formatBytes(scan.firmware_metadata.file_size)})
                       </div>
                       {scan.firmware_metadata.relative_archive_path && (
                         <div className="break-all font-mono text-[10px]">
                           Archive path: {scan.firmware_metadata.relative_archive_path}
                         </div>
                       )}
-                      <div className="break-all font-mono text-[10px] text-[#0F4C5C]/75">
+                      <div className="break-all font-mono text-[10px] text-[#433878]/75">
                         Firmware SHA-256: {scan.firmware_metadata.sha256}
                       </div>
                     </div>
@@ -2124,8 +2124,8 @@ export default function Dashboard() {
 
             {scan.status === "unsupported" && (
               <GlassCard className="rounded-2xl p-6 text-center">
-                <h3 className="text-base font-bold text-[#003441]">Unsupported Firmware or Archive</h3>
-                <p className="mx-auto mt-1.5 max-w-xl text-xs leading-relaxed text-[#0F4C5C]">
+                <h3 className="text-base font-bold text-[#1A1744]">Unsupported Firmware or Archive</h3>
+                <p className="mx-auto mt-1.5 max-w-xl text-xs leading-relaxed text-[#433878]">
                   {scan.error_message ||
                     "No supported router filesystem (SquashFS, JFFS2, CPIO) or valid firmware candidate was discovered. An unsupported scan never implies zero vulnerabilities."}
                 </p>
@@ -2133,18 +2133,18 @@ export default function Dashboard() {
             )}
 
             {scan.status === "failed" && (
-              <div className="rounded-2xl bg-[#FBEAE8]/85 p-6 ring-1 ring-[#E8A5A0]/60 backdrop-blur-xl">
-                <h3 className="text-base font-bold text-[#8C3B35]">Assessment Failed</h3>
-                <p className="mt-1 text-xs text-[#8C3B35]">
+              <div className="rounded-2xl bg-[#FFE4E6]/85 p-6 ring-1 ring-[#F43F5E]/60 backdrop-blur-xl">
+                <h3 className="text-base font-bold text-[#9F1239]">Assessment Failed</h3>
+                <p className="mt-1 text-xs text-[#9F1239]">
                   Finding counts are intentionally hidden because the assessment did not finish. A failed scan never indicates zero vulnerabilities.
                 </p>
                 {scan.error_message && (
-                  <p className="mt-3 rounded-xl bg-white/75 px-3.5 py-2.5 font-mono text-[11px] text-[#8C3B35]">
+                  <p className="mt-3 rounded-xl bg-white/75 px-3.5 py-2.5 font-mono text-[11px] text-[#9F1239]">
                     {scan.error_message}
                   </p>
                 )}
                 {scan.failed_stages?.length > 0 && (
-                  <ul className="mt-3 list-disc space-y-1 pl-5 font-mono text-[11px] text-[#8C3B35]">
+                  <ul className="mt-3 list-disc space-y-1 pl-5 font-mono text-[11px] text-[#9F1239]">
                     {scan.failed_stages.map((st) => (
                       <li key={st}>{st}</li>
                     ))}
@@ -2157,7 +2157,7 @@ export default function Dashboard() {
             {RESULTS_STATUSES.has(scan.status) && (
               <>
                 {scan.status === "partial" && scan.failed_stages?.length > 0 && (
-                  <div className="rounded-2xl bg-[#FDF0E3]/85 px-5 py-3.5 text-xs text-[#8A4E1F] ring-1 ring-[#F0B88A]/60 backdrop-blur-xl">
+                  <div className="rounded-2xl bg-[#FFEDD5]/85 px-5 py-3.5 text-xs text-[#9A3412] ring-1 ring-[#FB923C]/60 backdrop-blur-xl">
                     <div className="font-bold">
                       Partial Results — {scan.failed_stages.length} scanner module(s) failed; remaining findings preserved:
                     </div>
@@ -2183,19 +2183,19 @@ export default function Dashboard() {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <Eyebrow>Scanner Coverage</Eyebrow>
-                        <h3 className="mt-1 text-base font-extrabold text-[#003441]">
+                        <h3 className="mt-1 text-base font-extrabold text-[#1A1744]">
                           Findings by scanning stage
                         </h3>
-                        <p className="text-xs text-[#0F4C5C]/75">
-                          Top active bucket: <strong className="text-[#003441]">{priorityHeadline}</strong> · Click any bar to filter
+                        <p className="text-xs text-[#433878]/75">
+                          Top active bucket: <strong className="text-[#1A1744]">{priorityHeadline}</strong> · Click any bar to filter
                         </p>
                       </div>
-                      <div className="glass-inset flex flex-wrap items-center gap-3 rounded-xl px-3 py-1.5 text-[10px] font-semibold text-[#003441]">
+                      <div className="glass-inset flex flex-wrap items-center gap-3 rounded-xl px-3 py-1.5 text-[10px] font-semibold text-[#1A1744]">
                         {[
-                          { label: "Critical", color: "#E8A5A0" },
-                          { label: "High", color: "#F0B88A" },
-                          { label: "Medium", color: "#0F4C5C" },
-                          { label: "Low / Unk", color: "#94A3B8" },
+                          { label: "Critical", color: "#F43F5E" },
+                          { label: "High", color: "#FB923C" },
+                          { label: "Medium", color: "#6366F1" },
+                          { label: "Low / Unk", color: "#38BDF8" },
                         ].map((item) => (
                           <span key={item.label} className="inline-flex items-center gap-1.5">
                             <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: item.color }} />
@@ -2214,10 +2214,10 @@ export default function Dashboard() {
                           onClick={handleStageBarClick}
                           style={{ cursor: "pointer" }}
                         >
-                          <CartesianGrid stroke="rgba(15,76,92,0.14)" strokeDasharray="3 3" vertical={false} />
-                          <XAxis dataKey="stage" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: "#003441", fontWeight: 700 }} />
-                          <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: "#0F4C5C" }} />
-                          <Tooltip cursor={{ fill: "rgba(207,227,235,0.32)" }} content={<StageChartTooltip />} />
+                          <CartesianGrid stroke="rgba(79,70,229,0.14)" strokeDasharray="3 3" vertical={false} />
+                          <XAxis dataKey="stage" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: "#1A1744", fontWeight: 700 }} />
+                          <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: "#433878" }} />
+                          <Tooltip cursor={{ fill: "rgba(224,231,255,0.38)" }} content={<StageChartTooltip />} />
                           <Bar dataKey="critical" stackId="s" name="Critical" fill={SEVERITY_COLORS.critical} isAnimationActive={false} shape={<AnimatedBarShape />} />
                           <Bar dataKey="high" stackId="s" name="High" fill={SEVERITY_COLORS.high} isAnimationActive={false} shape={<AnimatedBarShape />} />
                           <Bar dataKey="medium" stackId="s" name="Medium" fill={SEVERITY_COLORS.medium} isAnimationActive={false} shape={<AnimatedBarShape />} />
@@ -2232,7 +2232,7 @@ export default function Dashboard() {
                 <section id="findings-workbench" ref={workbenchRef} className="scroll-mt-24">
                   <div className="mb-3.5">
                     <Eyebrow>Findings &amp; Remediation Workbench</Eyebrow>
-                    <h2 className="mt-1 text-lg font-extrabold tracking-tight text-[#003441]">
+                    <h2 className="mt-1 text-lg font-extrabold tracking-tight text-[#1A1744]">
                       Inspect Evidence &amp; Developer Checklists
                     </h2>
                   </div>
@@ -2249,20 +2249,20 @@ export default function Dashboard() {
                               type="button"
                               onClick={() => setActiveTab(tab.id)}
                               className={`relative shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                                active ? "text-white" : "text-[#0F4C5C] hover:bg-white/45 hover:text-[#003441]"
+                                active ? "text-white" : "text-[#433878] hover:bg-white/45 hover:text-[#1A1744]"
                               }`}
                             >
                               {active && (
                                 <motion.span
                                   layoutId="activeModuleTab"
                                   transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                                  className="absolute inset-0 -z-10 rounded-xl bg-[#003441] shadow-sm"
+                                  className="btn-aurora absolute inset-0 -z-10 rounded-xl"
                                 />
                               )}
                               {tab.label}
                               <span
                                 className={`ml-1.5 rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
-                                  active ? "bg-white/18 text-[#CFE3EB]" : "bg-[#CFE3EB]/75 text-[#003441]"
+                                  active ? "bg-white/18 text-[#E0E7FF]" : "bg-[#E0E7FF]/75 text-[#1A1744]"
                                 }`}
                               >
                                 {tabCounts[tab.id] ?? 0}
@@ -2284,8 +2284,8 @@ export default function Dashboard() {
                                 onClick={() => setPriorityFilter(p)}
                                 className={`rounded-lg px-2 py-1 font-mono text-[10px] font-bold transition ${
                                   selected
-                                    ? "bg-[#003441] text-white"
-                                    : "text-[#0F4C5C] hover:bg-white/55"
+                                    ? "bg-[#1A1744] text-white"
+                                    : "text-[#433878] hover:bg-white/55"
                                 }`}
                               >
                                 {p || "All"}
@@ -2300,14 +2300,14 @@ export default function Dashboard() {
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             placeholder="Search ID, file, CVE…"
-                            className="glass-inset w-full rounded-xl py-1.5 pl-3.5 pr-7 text-xs text-[#003441] placeholder-[#0F4C5C]/50 outline-none focus:bg-white/65 focus:ring-1 focus:ring-[#0F4C5C]"
+                            className="glass-inset w-full rounded-xl py-1.5 pl-3.5 pr-7 text-xs text-[#1A1744] placeholder-[#433878]/50 outline-none focus:bg-white/65 focus:ring-1 focus:ring-[#433878]"
                           />
                           {searchQuery && (
                             <button
                               type="button"
                               onClick={() => setSearchQuery("")}
                               aria-label="Clear search"
-                              className="absolute right-2 top-1/2 flex h-4 w-4 -translate-y-1/2 items-center justify-center rounded-full bg-[#CFE3EB] text-[10px] font-bold text-[#003441]"
+                              className="absolute right-2 top-1/2 flex h-4 w-4 -translate-y-1/2 items-center justify-center rounded-full bg-[#E0E7FF] text-[10px] font-bold text-[#1A1744]"
                             >
                               ×
                             </button>
@@ -2318,7 +2318,7 @@ export default function Dashboard() {
                           aria-label="Filter verification status"
                           value={statusFilter}
                           onChange={(e) => setStatusFilter(e.target.value)}
-                          className="glass-inset rounded-xl px-3 py-1.5 text-xs font-medium text-[#003441] outline-none"
+                          className="glass-inset rounded-xl px-3 py-1.5 text-xs font-medium text-[#1A1744] outline-none"
                         >
                           <option value="">All statuses</option>
                           <option value="requires_review">Requires review</option>
@@ -2329,7 +2329,7 @@ export default function Dashboard() {
                           <button
                             type="button"
                             onClick={() => setActiveSeverity(null)}
-                            className="rounded-full bg-[#003441] px-2.5 py-1 text-[10px] font-bold capitalize text-white"
+                            className="rounded-full bg-[#1A1744] px-2.5 py-1 text-[10px] font-bold capitalize text-white"
                           >
                             {activeSeverity} ×
                           </button>
@@ -2343,10 +2343,10 @@ export default function Dashboard() {
                     {/* Left: Scannable Translucent Findings List */}
                     <GlassCard className="overflow-hidden rounded-2xl lg:col-span-6 xl:col-span-7">
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/65 px-5 py-3 text-xs">
-                        <span className="font-bold text-[#003441] tabular-nums">
+                        <span className="font-bold text-[#1A1744] tabular-nums">
                           Showing {filteredFindings.length} of {findings.length} findings
                         </span>
-                        <span className="glass-pill hidden rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#0F4C5C] sm:inline-flex">
+                        <span className="glass-pill hidden rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#433878] sm:inline-flex">
                           ↑↓ Keys to navigate
                         </span>
                       </div>
@@ -2360,7 +2360,7 @@ export default function Dashboard() {
                           transition={{ duration: 0.16, ease: "easeOut" }}
                         >
                           {filteredFindings.length === 0 ? (
-                            <div className="px-6 py-14 text-center text-xs text-[#0F4C5C]">
+                            <div className="px-6 py-14 text-center text-xs text-[#433878]">
                               No findings match the current filters.
                             </div>
                           ) : (
@@ -2373,31 +2373,31 @@ export default function Dashboard() {
                                       type="button"
                                       onClick={() => setSelectedFindingId(f.finding_id)}
                                       className={`relative w-full px-5 py-4 text-left transition ${
-                                        selected ? "bg-[#CFE3EB]/42" : "hover:bg-white/38"
+                                        selected ? "bg-[#E0E7FF]/42" : "hover:bg-white/38"
                                       }`}
                                     >
                                       {selected && (
                                         <motion.span
                                           layoutId="selectedFindingAccent"
                                           transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                                          className="absolute inset-y-0 left-0 w-1 rounded-r bg-[#003441]"
+                                          className="absolute inset-y-0 left-0 w-1 rounded-r bg-[#1A1744]"
                                         />
                                       )}
                                       <div className="flex flex-wrap items-center gap-2">
                                         <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${SEVERITY_BADGE_CLASS[f.severity] || SEVERITY_BADGE_CLASS.unknown}`}>
                                           {f.severity}
                                         </span>
-                                        <span className="glass-pill rounded-md px-2 py-0.5 font-mono text-[10px] font-bold text-[#003441]">
+                                        <span className="glass-pill rounded-md px-2 py-0.5 font-mono text-[10px] font-bold text-[#1A1744]">
                                           {String(f.priority).split(" ")[0]}
                                         </span>
-                                        <span className="text-[11px] font-semibold text-[#0F4C5C]">
+                                        <span className="text-[11px] font-semibold text-[#433878]">
                                           {CATEGORY_LABEL[f.category] || f.category}
                                         </span>
-                                        <span className="ml-auto text-[10px] font-medium capitalize text-[#0F4C5C]/75">
+                                        <span className="ml-auto text-[10px] font-medium capitalize text-[#433878]/75">
                                           conf: {f.confidence}
                                         </span>
                                       </div>
-                                      <p className="mt-2 line-clamp-2 font-mono text-[11px] leading-relaxed text-[#003441]">
+                                      <p className="mt-2 line-clamp-2 font-mono text-[11px] leading-relaxed text-[#1A1744]">
                                         {f.evidence}
                                       </p>
                                     </button>
