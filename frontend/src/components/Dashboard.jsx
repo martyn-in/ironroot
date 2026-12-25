@@ -251,20 +251,120 @@ function Eyebrow({ children }) {
   );
 }
 
+function GlassCard({
+  as: Tag = "div",
+  variant = "panel",
+  tilt = false,
+  className = "",
+  children,
+  ...rest
+}) {
+  const cardRef = useRef(null);
+
+  function handlePointerMove(e) {
+    if (e.pointerType !== "mouse") return;
+    const el = cardRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    el.style.setProperty("--mx", `${x.toFixed(1)}px`);
+    el.style.setProperty("--my", `${y.toFixed(1)}px`);
+    el.style.setProperty("--spotlight-o", "1");
+    if (tilt && rect.width > 0 && rect.height > 0) {
+      const px = x / rect.width - 0.5;
+      const py = y / rect.height - 0.5;
+      const rx = Math.max(-3, Math.min(3, -py * 6));
+      const ry = Math.max(-3, Math.min(3, px * 6));
+      el.style.setProperty("--rx", `${rx.toFixed(2)}deg`);
+      el.style.setProperty("--ry", `${ry.toFixed(2)}deg`);
+    }
+  }
+
+  function handlePointerLeave() {
+    const el = cardRef.current;
+    if (!el) return;
+    el.style.setProperty("--spotlight-o", "0");
+    if (tilt) {
+      el.style.setProperty("--rx", "0deg");
+      el.style.setProperty("--ry", "0deg");
+    }
+  }
+
+  const baseClass = variant === "dark" ? "glass-dark-prism" : "glass-panel";
+
+  return (
+    <Tag
+      ref={cardRef}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
+      className={`${baseClass} glass-interactive ${className}`}
+      {...rest}
+    >
+      <div className="relative z-10 flex h-full flex-col">{children}</div>
+    </Tag>
+  );
+}
+
 function AmbientGlassBackdrop() {
+  const glowRef = useRef(null);
+
+  useEffect(() => {
+    let rafId = null;
+    let targetX = window.innerWidth * 0.5;
+    let targetY = window.innerHeight * 0.35;
+
+    function onMove(e) {
+      if (e.pointerType !== "mouse") return;
+      targetX = e.clientX;
+      targetY = e.clientY;
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(() => {
+        if (glowRef.current) {
+          glowRef.current.style.transform = `translate3d(${targetX - 260}px, ${targetY - 260}px, 0)`;
+        }
+        rafId = null;
+      });
+    }
+
+    window.addEventListener("pointermove", onMove, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
+  }, []);
+
   return (
     <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+      {/* Live cursor-following refractive light gliding behind the 1%-fill glass */}
       <div
-        className="ambient-orb-a absolute -left-32 top-8 h-[420px] w-[420px] rounded-full blur-3xl"
-        style={{ background: "radial-gradient(circle, rgba(15, 76, 92, 0.24) 0%, rgba(207, 227, 235, 0.14) 55%, transparent 75%)" }}
+        ref={glowRef}
+        className="absolute left-0 top-0 h-[520px] w-[520px] rounded-full blur-3xl transition-opacity duration-300 will-change-transform"
+        style={{
+          background:
+            "radial-gradient(circle, rgba(15, 76, 92, 0.24) 0%, rgba(207, 227, 235, 0.34) 42%, transparent 72%)",
+          transform: "translate3d(calc(50vw - 260px), calc(30vh - 260px), 0)",
+        }}
       />
       <div
-        className="ambient-orb-b absolute -right-24 top-32 h-[460px] w-[460px] rounded-full blur-3xl"
-        style={{ background: "radial-gradient(circle, rgba(240, 184, 138, 0.26) 0%, rgba(253, 240, 227, 0.18) 55%, transparent 75%)" }}
+        className="ambient-orb-a absolute -left-28 top-6 h-[460px] w-[460px] rounded-full blur-3xl"
+        style={{ background: "radial-gradient(circle, rgba(15, 76, 92, 0.30) 0%, rgba(0, 52, 65, 0.16) 45%, transparent 74%)" }}
       />
       <div
-        className="ambient-orb-c absolute bottom-[-120px] left-1/3 h-[500px] w-[500px] rounded-full blur-3xl"
-        style={{ background: "radial-gradient(circle, rgba(207, 227, 235, 0.58) 0%, rgba(232, 165, 160, 0.14) 55%, transparent 75%)" }}
+        className="ambient-orb-b absolute -right-24 top-24 h-[500px] w-[500px] rounded-full blur-3xl"
+        style={{ background: "radial-gradient(circle, rgba(240, 184, 138, 0.36) 0%, rgba(253, 240, 227, 0.26) 52%, transparent 76%)" }}
+      />
+      <div
+        className="ambient-orb-c absolute bottom-[-130px] left-1/4 h-[540px] w-[540px] rounded-full blur-3xl"
+        style={{ background: "radial-gradient(circle, rgba(207, 227, 235, 0.78) 0%, rgba(232, 165, 160, 0.22) 55%, transparent 78%)" }}
+      />
+      {/* Crisp sculpted ring shapes refracting subtly behind glass panels */}
+      <div
+        className="ambient-orb-b absolute left-[52%] top-[18%] h-[280px] w-[280px] rounded-full opacity-45 blur-xl"
+        style={{
+          border: "28px solid rgba(207, 227, 235, 0.72)",
+          boxShadow: "0 0 60px rgba(15, 76, 92, 0.14)",
+        }}
       />
     </div>
   );
@@ -453,7 +553,7 @@ function SeverityDistributionCard({ counts, activeSeverity, onToggleSeverity }) 
   const centerCaption = activeSeverity ? activeSeverity : "Total";
 
   return (
-    <div className="glass-panel glass-panel-hover flex h-full flex-col rounded-2xl p-6">
+    <GlassCard className="h-full rounded-2xl p-6">
       <div className="flex items-start justify-between gap-2">
         <div>
           <Eyebrow>Severity Distribution</Eyebrow>
@@ -569,7 +669,7 @@ function SeverityDistributionCard({ counts, activeSeverity, onToggleSeverity }) 
           })}
         </div>
       </div>
-    </div>
+    </GlassCard>
   );
 }
 
@@ -626,12 +726,15 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
 
   return (
     <section className="mx-auto max-w-3xl py-2 sm:py-6">
-      <motion.form
-        onSubmit={handleSubmit}
+      <motion.div
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-        className="glass-panel flex flex-col justify-between rounded-3xl p-6 sm:p-9"
+      >
+      <GlassCard
+        as="form"
+        onSubmit={handleSubmit}
+        className="justify-between rounded-3xl p-6 sm:p-9"
       >
         <div>
           {/* Brand Emblem Row */}
@@ -856,7 +959,8 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
             {isSubmitting ? uploadStage || "Uploading..." : "Start Static Scan"}
           </motion.button>
         </div>
-      </motion.form>
+      </GlassCard>
+      </motion.div>
     </section>
   );
 }
@@ -883,7 +987,7 @@ function CandidateSelector({ candidates, onSelectCandidate, isSubmitting }) {
   }
 
   return (
-    <div className="glass-panel mt-5 rounded-2xl p-6">
+    <GlassCard className="mt-5 rounded-2xl p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <Eyebrow>Action Required · Candidate Selection</Eyebrow>
@@ -954,7 +1058,7 @@ function CandidateSelector({ candidates, onSelectCandidate, isSubmitting }) {
           {isSubmitting ? "Starting Analysis..." : "Analyze Selected Firmware"}
         </button>
       </div>
-    </div>
+    </GlassCard>
   );
 }
 
@@ -965,18 +1069,18 @@ function CandidateSelector({ candidates, onSelectCandidate, isSubmitting }) {
 function FindingInspector({ finding, checkedSteps, onToggleStep }) {
   if (!finding) {
     return (
-      <div className="glass-panel flex min-h-[340px] flex-col items-center justify-center rounded-2xl p-8 text-center">
-        <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-[#CFE3EB]/70 text-[#003441]">
+      <GlassCard className="min-h-[340px] items-center justify-center rounded-2xl p-8 text-center">
+        <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-[#CFE3EB]/70 text-[#003441]">
           <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="11" cy="11" r="7" />
             <path d="M20 20l-3.5-3.5" />
           </svg>
         </div>
         <h4 className="text-sm font-bold text-[#003441]">Select a finding to inspect</h4>
-        <p className="mt-1 max-w-xs text-xs text-[#0F4C5C]/75">
+        <p className="mx-auto mt-1 max-w-xs text-xs text-[#0F4C5C]/75">
           View separate risk fields, sanitized evidence, developer remediation checklist, and verification steps here.
         </p>
-      </div>
+      </GlassCard>
     );
   }
 
@@ -992,8 +1096,8 @@ function FindingInspector({ finding, checkedSteps, onToggleStep }) {
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: -4 }}
         transition={{ duration: 0.18, ease: "easeOut" }}
-        className="glass-panel rounded-2xl p-5 sm:p-6"
       >
+      <GlassCard className="rounded-2xl p-5 sm:p-6">
         {/* Header */}
         <div className="flex flex-wrap items-start justify-between gap-2 border-b border-white/65 pb-4">
           <div className="min-w-0">
@@ -1117,6 +1221,7 @@ function FindingInspector({ finding, checkedSteps, onToggleStep }) {
             </ol>
           </div>
         )}
+      </GlassCard>
       </motion.div>
     </AnimatePresence>
   );
@@ -1170,7 +1275,7 @@ function ValidationPanel({ validation, loading, error, onRefresh }) {
 
       {/* Real Live SQLite Metrics + Mandatory Benchmark FPR & Precision */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <motion.div whileHover={{ y: -3 }} transition={{ type: "spring", stiffness: 360, damping: 24 }} className="glass-panel glass-panel-hover rounded-2xl p-4">
+        <GlassCard tilt className="rounded-2xl p-4">
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">
             Live Extraction Rate
           </div>
@@ -1185,9 +1290,9 @@ function ValidationPanel({ validation, loading, error, onRefresh }) {
               Benchmark: {formatRate(bench.extraction_success_rate)} ({bench.extraction_succeeded}/{bench.extraction_attempted})
             </div>
           )}
-        </motion.div>
+        </GlassCard>
 
-        <motion.div whileHover={{ y: -3 }} transition={{ type: "spring", stiffness: 360, damping: 24 }} className="glass-panel glass-panel-hover rounded-2xl p-4">
+        <GlassCard tilt className="rounded-2xl p-4">
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">
             Live Scan Duration
           </div>
@@ -1206,9 +1311,9 @@ function ValidationPanel({ validation, loading, error, onRefresh }) {
               ? `Across ${op.duration_stats.count} scan(s)`
               : "From SQLite telemetry"}
           </div>
-        </motion.div>
+        </GlassCard>
 
-        <motion.div whileHover={{ y: -3 }} transition={{ type: "spring", stiffness: 360, damping: 24 }} className="glass-panel glass-panel-hover rounded-2xl p-4">
+        <GlassCard tilt className="rounded-2xl p-4">
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">
             Live Findings
           </div>
@@ -1219,9 +1324,9 @@ function ValidationPanel({ validation, loading, error, onRefresh }) {
             {op ? `${op.scans_completed ?? 0} completed scan(s)` : "—"}
           </div>
           <div className="mt-0.5 text-[10px] text-[#0F4C5C]/70">Stored in SQLite</div>
-        </motion.div>
+        </GlassCard>
 
-        <motion.div whileHover={{ y: -3 }} transition={{ type: "spring", stiffness: 360, damping: 24 }} className="glass-panel glass-panel-hover rounded-2xl p-4">
+        <GlassCard tilt className="rounded-2xl p-4">
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">
             Benchmark FPR
           </div>
@@ -1236,13 +1341,9 @@ function ValidationPanel({ validation, loading, error, onRefresh }) {
           <div className="mt-0.5 text-[10px] text-[#0F4C5C]/70 tabular-nums">
             {bench ? `FP / (FP + TN) · ${bench.controlled_benign_units} benign` : "Labelled fixtures"}
           </div>
-        </motion.div>
+        </GlassCard>
 
-        <motion.div
-          whileHover={{ y: -3, scale: 1.015 }}
-          transition={{ type: "spring", stiffness: 360, damping: 24 }}
-          className="glass-dark-prism col-span-2 rounded-2xl p-4 text-white lg:col-span-1"
-        >
+        <GlassCard tilt variant="dark" className="col-span-2 rounded-2xl p-4 text-white lg:col-span-1">
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#CFE3EB]">
             Precision
           </div>
@@ -1251,16 +1352,16 @@ function ValidationPanel({ validation, loading, error, onRefresh }) {
           </div>
           <div className="mt-1 text-[11px] text-[#CFE3EB]/85">Formula: TP / (TP + FP)</div>
           {archs.length > 0 && (
-            <div className="mt-1.5 inline-flex rounded-full bg-white/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#CFE3EB]">
+            <div className="mt-1.5 inline-flex w-fit rounded-full bg-white/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#CFE3EB]">
               {archs.join(" · ")}
             </div>
           )}
-        </motion.div>
+        </GlassCard>
       </div>
 
       {/* Conditional Archive Operational Telemetry */}
       {hasArchiveTelemetry && (
-        <div className="glass-panel mt-5 rounded-2xl p-5">
+        <GlassCard className="mt-5 rounded-2xl p-5">
           <Eyebrow>Archive Operational Telemetry</Eyebrow>
           <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
             <div className="glass-inset rounded-xl p-3">
@@ -1288,7 +1389,7 @@ function ValidationPanel({ validation, loading, error, onRefresh }) {
               </div>
             </div>
           </div>
-        </div>
+        </GlassCard>
       )}
     </section>
   );
@@ -1624,10 +1725,12 @@ export default function Dashboard() {
       <div className="sticky top-3 z-30 mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8">
         <header className="glass-nav flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-2.5 sm:px-5">
           <div className="flex items-center gap-3">
-            <img
+            <motion.img
               src={ironrootLogo}
               alt="IronRoot logo"
-              className="h-10 w-10 rounded-xl object-cover shadow-[0_6px_18px_rgba(0,52,65,0.22)] ring-1 ring-white/60"
+              whileHover={{ rotate: -4, scale: 1.06 }}
+              transition={{ type: "spring", stiffness: 360, damping: 20 }}
+              className="h-10 w-10 cursor-pointer rounded-xl object-cover shadow-[0_6px_18px_rgba(0,52,65,0.22)] ring-1 ring-white/75"
             />
             <div>
               <div className="text-base font-extrabold leading-tight tracking-tight text-[#003441]">
@@ -1709,7 +1812,8 @@ export default function Dashboard() {
         ) : (
           <div className="space-y-6">
             {/* Active Scan Header + Visual 5-Step Pipeline Stepper */}
-            <section id="overview-section" ref={overviewRef} className="glass-panel scroll-mt-24 rounded-2xl p-5 sm:p-6">
+            <div id="overview-section" ref={overviewRef} className="scroll-mt-24">
+            <GlassCard as="section" className="rounded-2xl p-5 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -1770,12 +1874,14 @@ export default function Dashboard() {
               </div>
 
               <PipelineStepper scan={scan} />
-            </section>
+            </GlassCard>
+            </div>
 
-            {/* 4 Interactive Glass KPI Summary Cards */}
+            {/* 4 Interactive Thick Glass KPI Summary Cards (3D tilt + spotlight) */}
             <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {/* 1. Interactive File Inventory */}
-              <motion.div whileHover={{ y: -3 }} transition={{ type: "spring", stiffness: 360, damping: 24 }} className="glass-panel glass-panel-hover flex flex-col justify-between rounded-2xl p-5">
+              <GlassCard tilt className="rounded-2xl p-5">
+                <div className="flex flex-1 flex-col justify-between">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <Eyebrow>File Inventory</Eyebrow>
@@ -1829,10 +1935,12 @@ export default function Dashboard() {
                     ))}
                   </div>
                 </div>
-              </motion.div>
+                </div>
+              </GlassCard>
 
               {/* 2. Isolation & Duration */}
-              <motion.div whileHover={{ y: -3 }} transition={{ type: "spring", stiffness: 360, damping: 24 }} className="glass-panel glass-panel-hover flex flex-col justify-between rounded-2xl p-5">
+              <GlassCard tilt className="rounded-2xl p-5">
+                <div className="flex flex-1 flex-col justify-between">
                 <Eyebrow>Isolation &amp; Timing</Eyebrow>
                 <div className="my-2 flex items-center gap-3">
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#003441] text-white shadow-sm">
@@ -1860,10 +1968,12 @@ export default function Dashboard() {
                     {formatDuration(scan.duration_seconds)}
                   </span>
                 </div>
-              </motion.div>
+                </div>
+              </GlassCard>
 
               {/* 3. Findings Summary with Clickable Severity Quick-Filters */}
-              <motion.div whileHover={{ y: -3 }} transition={{ type: "spring", stiffness: 360, damping: 24 }} className="glass-panel glass-panel-hover flex flex-col justify-between rounded-2xl p-5">
+              <GlassCard tilt className="rounded-2xl p-5">
+                <div className="flex flex-1 flex-col justify-between">
                 <div>
                   <Eyebrow>Findings Discovered</Eyebrow>
                   <div className="mt-2 flex items-baseline gap-2">
@@ -1904,14 +2014,12 @@ export default function Dashboard() {
                     Hidden so failures never look like zero vulnerabilities.
                   </p>
                 )}
-              </motion.div>
+                </div>
+              </GlassCard>
 
               {/* 4. Dark Glass Prism Live Extraction Rate Donut */}
-              <motion.div
-                whileHover={{ y: -3, scale: 1.02 }}
-                transition={{ type: "spring", stiffness: 360, damping: 24 }}
-                className="glass-dark-prism flex items-center justify-between gap-4 rounded-2xl p-5 text-white"
-              >
+              <GlassCard tilt variant="dark" className="rounded-2xl p-5 text-white">
+                <div className="flex flex-1 items-center justify-between gap-4">
                 <div>
                   <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#CFE3EB]">
                     Live Extraction Rate
@@ -1941,7 +2049,8 @@ export default function Dashboard() {
                     </PieChart>
                   </ResponsiveContainer>
                 </div>
-              </motion.div>
+                </div>
+              </GlassCard>
             </section>
 
             {pollError && (
@@ -1953,7 +2062,7 @@ export default function Dashboard() {
             {/* Archive & Selected Firmware Metadata */}
             {scan.archive_metadata && (
               <div className="grid gap-4 md:grid-cols-2">
-                <div className="glass-panel rounded-2xl p-5 text-xs">
+                <GlassCard className="rounded-2xl p-5 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Eyebrow>Original Uploaded Archive</Eyebrow>
                     <div className="flex gap-1.5">
@@ -1976,10 +2085,10 @@ export default function Dashboard() {
                   <div className="mt-2 break-all font-mono text-[10px] text-[#0F4C5C]/75">
                     Archive SHA-256: {scan.archive_metadata.archive_sha256}
                   </div>
-                </div>
+                </GlassCard>
 
                 {scan.firmware_metadata && (
-                  <div className="glass-panel rounded-2xl p-5 text-xs">
+                  <GlassCard className="rounded-2xl p-5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Eyebrow>Selected Firmware Image</Eyebrow>
                       <span className="rounded-full bg-[#CFE3EB]/85 px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#003441]">
@@ -1999,7 +2108,7 @@ export default function Dashboard() {
                         Firmware SHA-256: {scan.firmware_metadata.sha256}
                       </div>
                     </div>
-                  </div>
+                  </GlassCard>
                 )}
               </div>
             )}
@@ -2014,13 +2123,13 @@ export default function Dashboard() {
             )}
 
             {scan.status === "unsupported" && (
-              <div className="glass-panel rounded-2xl p-6 text-center">
+              <GlassCard className="rounded-2xl p-6 text-center">
                 <h3 className="text-base font-bold text-[#003441]">Unsupported Firmware or Archive</h3>
                 <p className="mx-auto mt-1.5 max-w-xl text-xs leading-relaxed text-[#0F4C5C]">
                   {scan.error_message ||
                     "No supported router filesystem (SquashFS, JFFS2, CPIO) or valid firmware candidate was discovered. An unsupported scan never implies zero vulnerabilities."}
                 </p>
-              </div>
+              </GlassCard>
             )}
 
             {scan.status === "failed" && (
@@ -2070,7 +2179,7 @@ export default function Dashboard() {
                     />
                   </div>
 
-                  <div className="glass-panel glass-panel-hover flex flex-col rounded-2xl p-6 lg:col-span-7">
+                  <GlassCard className="rounded-2xl p-6 lg:col-span-7">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <Eyebrow>Scanner Coverage</Eyebrow>
@@ -2116,7 +2225,7 @@ export default function Dashboard() {
                         </BarChart>
                       </ResponsiveContainer>
                     </div>
-                  </div>
+                  </GlassCard>
                 </section>
 
                 {/* Interactive Master-Detail Findings Workbench */}
@@ -2129,7 +2238,7 @@ export default function Dashboard() {
                   </div>
 
                   {/* Frosted Glass Filter Bar with Sliding Tabs */}
-                  <div className="glass-panel rounded-2xl p-4">
+                  <GlassCard className="rounded-2xl p-4">
                     <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
                       <div className="flex gap-1.5 overflow-x-auto pb-1 xl:pb-0">
                         {MODULE_TABS.map((tab) => {
@@ -2227,12 +2336,12 @@ export default function Dashboard() {
                         )}
                       </div>
                     </div>
-                  </div>
+                  </GlassCard>
 
                   {/* Master-Detail Split Grid */}
                   <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-12">
                     {/* Left: Scannable Translucent Findings List */}
-                    <div className="glass-panel overflow-hidden rounded-2xl lg:col-span-6 xl:col-span-7">
+                    <GlassCard className="overflow-hidden rounded-2xl lg:col-span-6 xl:col-span-7">
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/65 px-5 py-3 text-xs">
                         <span className="font-bold text-[#003441] tabular-nums">
                           Showing {filteredFindings.length} of {findings.length} findings
@@ -2299,7 +2408,7 @@ export default function Dashboard() {
                           )}
                         </motion.div>
                       </AnimatePresence>
-                    </div>
+                    </GlassCard>
 
                     {/* Right: Sticky Glass Inspector */}
                     <div className="lg:col-span-6 xl:col-span-5">
