@@ -1,15 +1,44 @@
 @import "tailwindcss";
 
+@keyframes glass-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(28px, -22px, 0) scale(1.06);
+  }
+}
+
+@keyframes glass-float-reverse {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-24px, 26px, 0) scale(1.05);
+  }
+}
+
+@keyframes sheen-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
 @layer base {
   html,
   body {
     min-height: 100%;
     background-color: #F9F9FA;
     background-image:
-      radial-gradient(at 8% 4%, rgba(207, 227, 235, 0.72) 0px, transparent 48%),
-      radial-gradient(at 92% 10%, rgba(253, 240, 227, 0.65) 0px, transparent 44%),
-      radial-gradient(at 78% 88%, rgba(207, 227, 235, 0.58) 0px, transparent 50%),
-      radial-gradient(at 14% 85%, rgba(251, 234, 232, 0.48) 0px, transparent 44%);
+      radial-gradient(rgba(0, 52, 65, 0.065) 1px, transparent 1px),
+      radial-gradient(ellipse 60% 50% at 10% 8%, rgba(15, 76, 92, 0.18) 0%, transparent 65%),
+      radial-gradient(ellipse 55% 45% at 88% 12%, rgba(253, 240, 227, 0.72) 0%, transparent 65%),
+      radial-gradient(ellipse 65% 55% at 78% 84%, rgba(207, 227, 235, 0.85) 0%, transparent 65%),
+      radial-gradient(ellipse 50% 45% at 14% 88%, rgba(251, 234, 232, 0.50) 0%, transparent 65%);
+    background-size: 24px 24px, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
     background-attachment: fixed;
     color: #003441;
     font-family: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
@@ -27,28 +56,106 @@
 }
 
 @layer components {
-  .glass-surface {
-    background-color: rgba(255, 255, 255, 0.72);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border: 1px solid rgba(255, 255, 255, 0.85);
-    box-shadow:
-      0 8px 30px rgba(0, 52, 65, 0.06),
-      0 0 0 1px rgba(207, 227, 235, 0.75);
+  .ambient-orb-a {
+    animation: glass-float 18s ease-in-out infinite;
   }
 
-  .glass-subtle {
-    background-color: rgba(249, 249, 250, 0.68);
+  .ambient-orb-b {
+    animation: glass-float-reverse 22s ease-in-out infinite;
+  }
+
+  .ambient-orb-c {
+    animation: glass-float 26s ease-in-out infinite reverse;
+  }
+
+  .progress-sheen {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .progress-sheen::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 45%;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+    animation: sheen-slide 2.4s ease-in-out infinite;
+  }
+
+  .glass-nav {
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.42) 100%);
+    backdrop-filter: blur(24px) saturate(170%);
+    -webkit-backdrop-filter: blur(24px) saturate(170%);
+    border: 1px solid rgba(255, 255, 255, 0.78);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.9),
+      0 10px 32px -10px rgba(0, 52, 65, 0.10),
+      0 0 0 1px rgba(207, 227, 235, 0.55);
+  }
+
+  .glass-panel {
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.28) 100%);
+    backdrop-filter: blur(24px) saturate(165%);
+    -webkit-backdrop-filter: blur(24px) saturate(165%);
+    border: 1px solid rgba(255, 255, 255, 0.74);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.85),
+      0 16px 40px -14px rgba(0, 52, 65, 0.11),
+      0 0 0 1px rgba(207, 227, 235, 0.55);
+  }
+
+  .glass-panel-hover {
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  }
+
+  .glass-panel-hover:hover {
+    border-color: rgba(255, 255, 255, 0.92);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.95),
+      0 20px 44px -14px rgba(0, 52, 65, 0.16),
+      0 0 0 1px rgba(15, 76, 92, 0.22);
+  }
+
+  .glass-inset {
+    background: rgba(255, 255, 255, 0.34);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.65);
+    box-shadow:
+      inset 0 1px 2px rgba(0, 52, 65, 0.04),
+      0 0 0 1px rgba(207, 227, 235, 0.45);
+  }
+
+  .glass-pill {
+    background: rgba(255, 255, 255, 0.46);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
-    border: 1px solid rgba(207, 227, 235, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.72);
   }
 
-  .glass-dark {
-    background-color: rgba(0, 52, 65, 0.92);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border: 1px solid rgba(207, 227, 235, 0.25);
-    box-shadow: 0 12px 32px rgba(0, 52, 65, 0.16);
+  .glass-dark-prism {
+    background: linear-gradient(135deg, rgba(0, 52, 65, 0.84) 0%, rgba(15, 76, 92, 0.72) 100%);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    border: 1px solid rgba(207, 227, 235, 0.32);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      0 18px 42px -12px rgba(0, 52, 65, 0.28);
+  }
+
+  .glass-terminal {
+    background: rgba(0, 52, 65, 0.88);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(207, 227, 235, 0.24);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-orb-a,
+  .ambient-orb-b,
+  .ambient-orb-c,
+  .progress-sheen::after {
+    animation: none;
   }
 }

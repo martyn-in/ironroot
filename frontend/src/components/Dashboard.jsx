@@ -12,6 +12,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import ironrootLogo from "../assets/ironroot-logo.png";
 import {
   fetchFindings,
   fetchHealth,
@@ -54,6 +55,17 @@ const MODULE_TABS = [
   { id: "ml", label: "ML Triage", categories: ["ml_anomaly"] },
 ];
 
+const STAGE_TO_TAB = {
+  Secrets: "secrets",
+  Config: "config",
+  CVE: "cve",
+  Binary: "binary",
+  YARA: "yara",
+  ML: "ml",
+};
+
+const PRIORITY_FILTERS = ["", "P1", "P2", "P3", "P4"];
+
 const CATEGORY_LABEL = {
   secrets: "Secrets",
   insecure_config: "Insecure Config",
@@ -82,11 +94,11 @@ const SEVERITY_COLORS = {
 };
 
 const SEVERITY_BADGE_CLASS = {
-  critical: "bg-[#FBEAE8] text-[#8C3B35]",
-  high: "bg-[#FDF0E3] text-[#8A4E1F]",
-  medium: "bg-[#CFE3EB] text-[#003441]",
-  low: "bg-[#F1F5F9] text-[#475569]",
-  unknown: "bg-[#F1F5F9] text-[#475569]",
+  critical: "bg-[#FBEAE8]/90 text-[#8C3B35] ring-1 ring-[#E8A5A0]/50",
+  high: "bg-[#FDF0E3]/90 text-[#8A4E1F] ring-1 ring-[#F0B88A]/50",
+  medium: "bg-[#CFE3EB]/85 text-[#003441] ring-1 ring-[#0F4C5C]/25",
+  low: "bg-[#F1F5F9]/85 text-[#475569] ring-1 ring-[#94A3B8]/35",
+  unknown: "bg-[#F1F5F9]/85 text-[#475569] ring-1 ring-[#94A3B8]/35",
 };
 
 const SEVERITY_LEGEND = [
@@ -98,23 +110,23 @@ const SEVERITY_LEGEND = [
 ];
 
 const STATUS_DISPLAY = {
-  queued: { label: "Queued", pill: "bg-[#F1F5F9] text-[#475569]", dot: "bg-[#94A3B8]" },
-  validating: { label: "Validating", pill: "bg-[#CFE3EB] text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
-  archive_preprocessing: { label: "Extracting Archive", pill: "bg-[#CFE3EB] text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
-  firmware_discovery: { label: "Discovering Firmware", pill: "bg-[#CFE3EB] text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
-  awaiting_firmware_selection: { label: "Awaiting Selection", pill: "bg-[#FDF0E3] text-[#8A4E1F]", dot: "bg-[#F0B88A]" },
-  extracting: { label: "Extracting", pill: "bg-[#CFE3EB] text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
-  inventorying: { label: "Inventorying", pill: "bg-[#CFE3EB] text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
-  scanning: { label: "Scanning", pill: "bg-[#CFE3EB] text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
-  risk_scoring: { label: "Risk Scoring", pill: "bg-[#CFE3EB] text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
-  completed: { label: "Complete", pill: "bg-[#CFE3EB] text-[#003441]", dot: "bg-[#0F4C5C]" },
-  partial: { label: "Partial Results", pill: "bg-[#FDF0E3] text-[#8A4E1F]", dot: "bg-[#F0B88A]" },
-  unsupported: { label: "Unsupported", pill: "bg-[#F1F5F9] text-[#475569]", dot: "bg-[#94A3B8]" },
-  failed: { label: "Failed", pill: "bg-[#FBEAE8] text-[#8C3B35]", dot: "bg-[#E8A5A0]" },
+  queued: { label: "Queued", pill: "bg-[#F1F5F9]/85 text-[#475569]", dot: "bg-[#94A3B8]" },
+  validating: { label: "Validating", pill: "bg-[#CFE3EB]/85 text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
+  archive_preprocessing: { label: "Extracting Archive", pill: "bg-[#CFE3EB]/85 text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
+  firmware_discovery: { label: "Discovering Firmware", pill: "bg-[#CFE3EB]/85 text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
+  awaiting_firmware_selection: { label: "Awaiting Selection", pill: "bg-[#FDF0E3]/90 text-[#8A4E1F]", dot: "bg-[#F0B88A]" },
+  extracting: { label: "Extracting", pill: "bg-[#CFE3EB]/85 text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
+  inventorying: { label: "Inventorying", pill: "bg-[#CFE3EB]/85 text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
+  scanning: { label: "Scanning", pill: "bg-[#CFE3EB]/85 text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
+  risk_scoring: { label: "Risk Scoring", pill: "bg-[#CFE3EB]/85 text-[#003441]", dot: "bg-[#0F4C5C] animate-pulse" },
+  completed: { label: "Complete", pill: "bg-[#CFE3EB]/90 text-[#003441]", dot: "bg-[#0F4C5C]" },
+  partial: { label: "Partial Results", pill: "bg-[#FDF0E3]/90 text-[#8A4E1F]", dot: "bg-[#F0B88A]" },
+  unsupported: { label: "Unsupported", pill: "bg-[#F1F5F9]/85 text-[#475569]", dot: "bg-[#94A3B8]" },
+  failed: { label: "Failed", pill: "bg-[#FBEAE8]/90 text-[#8C3B35]", dot: "bg-[#E8A5A0]" },
 };
 
 /* -------------------------------------------------------------------------- */
-/* Helpers & Reusable Primitives                                              */
+/* Helpers & Reusable Glass Primitives                                        */
 /* -------------------------------------------------------------------------- */
 
 function isAllowedFile(file) {
@@ -212,7 +224,7 @@ function CountUp({ value, suffix = "" }) {
 }
 
 function AnimatedBarShape(props) {
-  const { x = 0, y = 0, width = 0, height = 0, fill, index = 0, radius = 0 } = props;
+  const { x = 0, y = 0, width = 0, height = 0, fill, index = 0, radius = 0, onClick } = props;
   if (!height || height <= 0) return null;
   const r = Array.isArray(radius) ? radius[0] : radius;
   return (
@@ -222,8 +234,10 @@ function AnimatedBarShape(props) {
       fill={fill}
       rx={r}
       ry={r}
+      style={{ cursor: onClick ? "pointer" : "default" }}
       initial={{ y: y + height, height: 0 }}
       animate={{ y, height }}
+      whileHover={{ opacity: 0.86 }}
       transition={{ duration: 0.45, delay: index * 0.04, ease: [0.22, 1, 0.36, 1] }}
     />
   );
@@ -237,11 +251,30 @@ function Eyebrow({ children }) {
   );
 }
 
+function AmbientGlassBackdrop() {
+  return (
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+      <div
+        className="ambient-orb-a absolute -left-32 top-8 h-[420px] w-[420px] rounded-full blur-3xl"
+        style={{ background: "radial-gradient(circle, rgba(15, 76, 92, 0.24) 0%, rgba(207, 227, 235, 0.14) 55%, transparent 75%)" }}
+      />
+      <div
+        className="ambient-orb-b absolute -right-24 top-32 h-[460px] w-[460px] rounded-full blur-3xl"
+        style={{ background: "radial-gradient(circle, rgba(240, 184, 138, 0.26) 0%, rgba(253, 240, 227, 0.18) 55%, transparent 75%)" }}
+      />
+      <div
+        className="ambient-orb-c absolute bottom-[-120px] left-1/3 h-[500px] w-[500px] rounded-full blur-3xl"
+        style={{ background: "radial-gradient(circle, rgba(207, 227, 235, 0.58) 0%, rgba(232, 165, 160, 0.14) 55%, transparent 75%)" }}
+      />
+    </div>
+  );
+}
+
 function CheckDot({ checked }) {
   return (
     <span
       className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition-colors ${
-        checked ? "bg-[#003441] text-white" : "bg-white ring-1 ring-[#0F4C5C]/45"
+        checked ? "bg-[#003441] text-white" : "bg-white/60 ring-1 ring-[#0F4C5C]/45"
       }`}
     >
       <AnimatePresence>
@@ -272,25 +305,69 @@ function CheckDot({ checked }) {
   );
 }
 
-function CopyButton({ value, label = "Copy" }) {
+function CopyButton({ value, label = "Copy", dark = false }) {
   const [copied, setCopied] = useState(false);
 
   function handleCopy() {
     if (!value || !navigator.clipboard) return;
-    navigator.clipboard.writeText(value).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
-    }).catch(() => {});
+    navigator.clipboard
+      .writeText(value)
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1600);
+      })
+      .catch(() => {});
   }
 
   return (
-    <button
+    <motion.button
       type="button"
+      whileTap={{ scale: 0.94 }}
       onClick={handleCopy}
-      className="rounded-lg bg-[#CFE3EB]/70 px-2 py-0.5 text-[10px] font-semibold text-[#003441] transition hover:bg-[#CFE3EB]"
+      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-0.5 text-[10px] font-semibold transition ${
+        dark
+          ? "bg-white/15 text-[#CFE3EB] hover:bg-white/25"
+          : "glass-pill text-[#003441] hover:bg-white/75"
+      }`}
     >
-      {copied ? "Copied" : label}
-    </button>
+      {copied ? (
+        <>
+          <svg viewBox="0 0 16 16" className="h-2.5 w-2.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3.5 8.5L6.5 11.5L12.5 4.5" />
+          </svg>
+          Copied
+        </>
+      ) : (
+        label
+      )}
+    </motion.button>
+  );
+}
+
+function StageChartTooltip({ active, payload, label }) {
+  if (!active || !payload?.length) return null;
+  const total = payload.reduce((acc, item) => acc + Number(item.value || 0), 0);
+  return (
+    <div className="glass-nav rounded-xl px-3.5 py-2.5 text-[11px] text-[#003441]">
+      <div className="mb-1.5 flex items-center justify-between gap-4 border-b border-[#CFE3EB]/70 pb-1 font-bold">
+        <span>{label}</span>
+        <span className="font-mono tabular-nums">{total}</span>
+      </div>
+      <div className="space-y-1">
+        {payload.map((entry) => (
+          <div key={entry.dataKey} className="flex items-center justify-between gap-4 tabular-nums">
+            <span className="inline-flex items-center gap-1.5 text-[#0F4C5C]">
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: entry.color }} />
+              {entry.name}
+            </span>
+            <span className="font-mono font-bold text-[#003441]">{entry.value}</span>
+          </div>
+        ))}
+      </div>
+      <div className="mt-1.5 border-t border-[#CFE3EB]/50 pt-1 text-[9px] font-medium text-[#0F4C5C]/80">
+        Click bar to filter workbench
+      </div>
+    </div>
   );
 }
 
@@ -305,23 +382,25 @@ function PipelineStepper({ scan }) {
   const isFailed = scan.status === "failed" || scan.status === "unsupported";
 
   return (
-    <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-5">
+    <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
       {STEPPER_STAGES.map((step, idx) => {
         const done = isComplete || isPartial || idx < activeIdx;
         const current = !isComplete && !isPartial && !isFailed && idx === activeIdx;
         const failedHere = isFailed && idx === activeIdx;
 
         return (
-          <div
+          <motion.div
             key={step.id}
-            className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs transition ${
+            whileHover={{ y: -2 }}
+            transition={{ type: "spring", stiffness: 360, damping: 26 }}
+            className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs transition ${
               failedHere
-                ? "bg-[#FBEAE8] text-[#8C3B35]"
+                ? "bg-[#FBEAE8]/85 text-[#8C3B35] ring-1 ring-[#E8A5A0]/60 backdrop-blur-md"
                 : current
-                ? "bg-[#CFE3EB]/65 text-[#003441] ring-1 ring-[#0F4C5C]/40"
+                ? "bg-[#CFE3EB]/60 text-[#003441] ring-1 ring-[#0F4C5C]/40 backdrop-blur-md"
                 : done
-                ? "bg-[#F9F9FA] text-[#003441] ring-1 ring-[#CFE3EB]"
-                : "bg-[#F9F9FA]/60 text-[#0F4C5C]/50"
+                ? "glass-inset text-[#003441]"
+                : "bg-white/20 text-[#0F4C5C]/50 ring-1 ring-white/40"
             }`}
           >
             <span
@@ -338,10 +417,10 @@ function PipelineStepper({ scan }) {
               {failedHere ? "!" : done ? "✓" : idx + 1}
             </span>
             <div className="min-w-0">
-              <div className="truncate text-[11px] font-semibold leading-tight">{step.label}</div>
+              <div className="truncate text-[11px] font-bold leading-tight">{step.label}</div>
               <div className="truncate text-[10px] opacity-75">{step.hint}</div>
             </div>
-          </div>
+          </motion.div>
         );
       })}
     </div>
@@ -374,27 +453,29 @@ function SeverityDistributionCard({ counts, activeSeverity, onToggleSeverity }) 
   const centerCaption = activeSeverity ? activeSeverity : "Total";
 
   return (
-    <div className="glass-surface flex h-full flex-col rounded-2xl p-6">
+    <div className="glass-panel glass-panel-hover flex h-full flex-col rounded-2xl p-6">
       <div className="flex items-start justify-between gap-2">
         <div>
           <Eyebrow>Severity Distribution</Eyebrow>
-          <h3 className="mt-1 text-base font-bold text-[#003441]">Findings by severity</h3>
+          <h3 className="mt-1 text-base font-extrabold text-[#003441]">Findings by severity</h3>
           <p className="text-xs text-[#0F4C5C]/75">Click a ring or legend row to filter</p>
         </div>
         {activeSeverity && (
-          <button
+          <motion.button
             type="button"
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
             onClick={() => onToggleSeverity(null)}
-            className="rounded-xl bg-[#CFE3EB]/70 px-2.5 py-1 text-[11px] font-semibold text-[#003441] transition hover:bg-[#CFE3EB]"
+            className="glass-pill rounded-xl px-2.5 py-1 text-[11px] font-semibold text-[#003441] transition hover:bg-white/80"
           >
             Clear
-          </button>
+          </motion.button>
         )}
       </div>
 
       <div className="mt-5 grid flex-1 grid-cols-1 items-center gap-5 sm:grid-cols-2">
         {/* Concentric SVG Rings */}
-        <div className="mx-auto w-full max-w-[210px]">
+        <div className="mx-auto w-full max-w-[214px]">
           <svg viewBox="0 0 212 212" className="h-auto w-full overflow-visible">
             {rings.map((ring) => {
               const active = isRingActive(ring);
@@ -408,13 +489,13 @@ function SeverityDistributionCard({ counts, activeSeverity, onToggleSeverity }) 
                 <motion.g
                   key={ring.key}
                   style={{ transformOrigin: "106px 106px", cursor: "pointer" }}
-                  animate={{ scale: selected ? 1.04 : hovered ? 1.05 : 1, opacity: active ? 1 : 0.4 }}
+                  animate={{ scale: selected ? 1.04 : hovered ? 1.05 : 1, opacity: active ? 1 : 0.38 }}
                   transition={{ duration: activeSeverity ? 0.2 : 0.15, ease: "easeOut" }}
                   onMouseEnter={() => setHoveredKey(ring.key)}
                   onMouseLeave={() => setHoveredKey(null)}
                   onClick={() => onToggleSeverity(ring.filterKey)}
                 >
-                  <circle cx="106" cy="106" r={ring.radius} fill="none" stroke={ring.track} strokeWidth={ring.stroke} />
+                  <circle cx="106" cy="106" r={ring.radius} fill="none" stroke={ring.track} strokeOpacity="0.65" strokeWidth={ring.stroke} />
                   <motion.circle
                     cx="106"
                     cy="106"
@@ -428,17 +509,17 @@ function SeverityDistributionCard({ counts, activeSeverity, onToggleSeverity }) 
                     animate={{ strokeDashoffset: ring.count > 0 ? offset : circ * 0.98 }}
                     transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
                     transform="rotate(-90 106 106)"
-                    style={{ filter: hovered || selected ? `drop-shadow(0 0 8px ${ring.color}88)` : "none" }}
+                    style={{ filter: hovered || selected ? `drop-shadow(0 0 10px ${ring.color})` : "none" }}
                   />
                 </motion.g>
               );
             })}
             <g style={{ pointerEvents: "none" }}>
-              <circle cx="106" cy="106" r="19" fill="#FFFFFF" />
-              <text x="106" y="101" textAnchor="middle" dominantBaseline="central" className="fill-[#003441] text-[15px] font-bold tabular-nums">
+              <circle cx="106" cy="106" r="19" fill="rgba(255,255,255,0.72)" />
+              <text x="106" y="101" textAnchor="middle" dominantBaseline="central" className="fill-[#003441] text-[15px] font-extrabold tabular-nums">
                 {centerValue}
               </text>
-              <text x="106" y="114" textAnchor="middle" dominantBaseline="central" className="fill-[#0F4C5C] text-[7px] font-semibold uppercase">
+              <text x="106" y="114" textAnchor="middle" dominantBaseline="central" className="fill-[#0F4C5C] text-[7px] font-bold uppercase">
                 {centerCaption}
               </text>
             </g>
@@ -446,7 +527,7 @@ function SeverityDistributionCard({ counts, activeSeverity, onToggleSeverity }) 
         </div>
 
         {/* Single Unified Interactive Legend */}
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           {SEVERITY_LEGEND.map((row) => {
             const count = counts[row.key] || 0;
             const pct = total > 0 ? Math.round((count / total) * 100) : 0;
@@ -454,16 +535,18 @@ function SeverityDistributionCard({ counts, activeSeverity, onToggleSeverity }) 
             const dimmed = activeSeverity !== null && !selected;
 
             return (
-              <button
+              <motion.button
                 key={row.key}
                 type="button"
+                whileHover={{ x: 2 }}
+                whileTap={{ scale: 0.98 }}
                 onClick={() => onToggleSeverity(row.key)}
-                className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition ${
+                className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition ${
                   selected
-                    ? "border-[#003441] bg-[#CFE3EB]/35"
-                    : "border-[#CFE3EB]/70 bg-[#F9F9FA] hover:bg-[#CFE3EB]/25"
+                    ? "bg-[#CFE3EB]/55 ring-1 ring-[#003441]/55 backdrop-blur-md"
+                    : "glass-inset hover:bg-white/55"
                 }`}
-                style={{ opacity: dimmed ? 0.45 : 1 }}
+                style={{ opacity: dimmed ? 0.42 : 1 }}
               >
                 <div className="flex min-w-0 items-center gap-2.5">
                   <span
@@ -478,10 +561,10 @@ function SeverityDistributionCard({ counts, activeSeverity, onToggleSeverity }) 
                   </div>
                 </div>
                 <div className="shrink-0 text-right tabular-nums">
-                  <div className="text-sm font-bold leading-none text-[#003441]">{count}</div>
-                  <div className="mt-0.5 text-[10px] text-[#0F4C5C]/70">{pct}%</div>
+                  <div className="text-sm font-extrabold leading-none text-[#003441]">{count}</div>
+                  <div className="mt-0.5 text-[10px] text-[#0F4C5C]/75">{pct}%</div>
                 </div>
-              </button>
+              </motion.button>
             );
           })}
         </div>
@@ -491,7 +574,7 @@ function SeverityDistributionCard({ counts, activeSeverity, onToggleSeverity }) 
 }
 
 /* -------------------------------------------------------------------------- */
-/* Pre-Scan Intake Hero (Centered Frosted Glass Upload Card)                  */
+/* Pre-Scan Intake Hero (Interactive Transparent Glass Upload Card)           */
 /* -------------------------------------------------------------------------- */
 
 function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
@@ -500,6 +583,9 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
   const [deviceInfo, setDeviceInfo] = useState("");
   const [dragActive, setDragActive] = useState(false);
   const [error, setError] = useState("");
+
+  const fileIsArchive = selectedFile ? isArchiveFile(selectedFile) : false;
+  const fileIsLarge = selectedFile ? selectedFile.size > 3.5 * 1024 * 1024 : false;
 
   function pickFile(file) {
     if (!file) return;
@@ -517,6 +603,13 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
     setSelectedFile(file);
   }
 
+  function clearFile(e) {
+    e.stopPropagation();
+    setSelectedFile(null);
+    setError("");
+    if (inputRef.current) inputRef.current.value = "";
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
     if (!selectedFile) {
@@ -532,31 +625,67 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
   }
 
   return (
-    <section className="mx-auto max-w-3xl">
-      <form
+    <section className="mx-auto max-w-3xl py-2 sm:py-6">
+      <motion.form
         onSubmit={handleSubmit}
-        className="glass-surface flex flex-col justify-between rounded-2xl p-6 sm:p-8"
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+        className="glass-panel flex flex-col justify-between rounded-3xl p-6 sm:p-9"
       >
         <div>
-          <Eyebrow>Upload Target</Eyebrow>
-          <h2 className="mt-1.5 text-2xl font-extrabold tracking-tight text-[#003441]">
+          {/* Brand Emblem Row */}
+          <div className="flex flex-wrap items-center gap-3">
+            <img
+              src={ironrootLogo}
+              alt="IronRoot logo"
+              className="h-11 w-11 rounded-2xl object-cover shadow-[0_8px_22px_rgba(0,52,65,0.22)] ring-1 ring-white/70"
+            />
+            <span className="glass-pill inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-[11px] font-bold text-[#003441]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#0F4C5C]" />
+              Static Firmware Analysis · Zero Execution
+            </span>
+          </div>
+
+          <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-[#003441] sm:text-3xl">
             Analyze Router Firmware Statically
-          </h2>
-          <p className="mt-1.5 text-sm leading-relaxed text-[#0F4C5C]/80">
-            Drop a raw router image or compressed manufacturer package. IronRoot never boots or executes uploaded code.
+          </h1>
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#0F4C5C]/85">
+            Drop a raw router image or compressed manufacturer package. IronRoot unpacks, inventories, and scans statically—never booting or executing uploaded code.
           </p>
 
-          <div
-            onDragOver={(e) => { e.preventDefault(); setDragActive(true); }}
+          {/* Magnetic Interactive Glass Dropzone */}
+          <motion.div
+            whileHover={{ scale: 1.008 }}
+            animate={{ scale: dragActive ? 1.016 : 1 }}
+            transition={{ type: "spring", stiffness: 320, damping: 24 }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragActive(true);
+            }}
             onDragLeave={() => setDragActive(false)}
-            onDrop={(e) => { e.preventDefault(); setDragActive(false); pickFile(e.dataTransfer?.files?.[0]); }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragActive(false);
+              pickFile(e.dataTransfer?.files?.[0]);
+            }}
             onClick={() => inputRef.current?.click()}
-            className={`mt-6 cursor-pointer rounded-2xl border-2 border-dashed p-10 text-center transition ${
+            className={`relative mt-6 cursor-pointer overflow-hidden rounded-2xl border-2 border-dashed p-9 text-center transition sm:p-11 ${
               dragActive
-                ? "border-[#0F4C5C] bg-[#CFE3EB]/50"
-                : "border-[#CFE3EB] bg-white/50 hover:border-[#0F4C5C]/65 hover:bg-[#CFE3EB]/25"
+                ? "border-[#003441] bg-[#CFE3EB]/55 shadow-[0_0_0_6px_rgba(15,76,92,0.10)]"
+                : isSubmitting
+                ? "border-[#0F4C5C]/60 bg-[#CFE3EB]/35"
+                : "border-[#0F4C5C]/25 bg-white/30 hover:border-[#0F4C5C]/55 hover:bg-white/45"
             }`}
           >
+            {(dragActive || isSubmitting) && (
+              <motion.div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-2xl ring-2 ring-[#0F4C5C]/40"
+                animate={{ opacity: [0.35, 0.85, 0.35] }}
+                transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
+              />
+            )}
             <input
               ref={inputRef}
               type="file"
@@ -565,59 +694,118 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
               onChange={(e) => pickFile(e.target.files?.[0])}
             />
 
-            <div className="mx-auto mb-3.5 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#003441] text-white shadow-sm">
-              <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <motion.div
+              animate={dragActive ? { y: -4 } : { y: 0 }}
+              transition={{ type: "spring", stiffness: 350, damping: 20 }}
+              className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#003441] text-white shadow-[0_10px_24px_rgba(0,52,65,0.24)]"
+            >
+              <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 16V4m0 0l-4 4m4-4l4 4" />
                 <path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
               </svg>
-            </div>
+            </motion.div>
 
-            {selectedFile ? (
-              <div className="space-y-1.5">
-                <div className="inline-flex max-w-full items-center gap-2 rounded-full bg-[#CFE3EB] px-4 py-1.5 font-mono text-xs font-bold text-[#003441]">
-                  <span className="truncate">{selectedFile.name}</span>
-                </div>
-                <p className="text-xs text-[#0F4C5C] tabular-nums">
-                  {formatBytes(selectedFile.size)}
-                  {isArchiveFile(selectedFile)
-                    ? " · Archive (requires Docker-isolated preprocessing)"
-                    : " · Direct firmware image"}{" "}
-                  — click to replace
-                </p>
-              </div>
-            ) : (
-              <div>
-                <p className="text-sm font-bold text-[#003441]">
-                  Drop firmware here, or click to browse files
-                </p>
-                <p className="mt-1 text-xs text-[#0F4C5C]/75">
-                  Large files (&gt; 3.5 MB) upload automatically in chunked 3 MiB parts
-                </p>
-              </div>
-            )}
-          </div>
+            <AnimatePresence mode="wait">
+              {selectedFile ? (
+                <motion.div
+                  key="selected"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  className="space-y-2"
+                >
+                  <div className="inline-flex max-w-full items-center gap-2 rounded-full bg-[#003441] px-4 py-1.5 font-mono text-xs font-bold text-white shadow-sm">
+                    <span className="truncate">{selectedFile.name}</span>
+                    <button
+                      type="button"
+                      onClick={clearFile}
+                      aria-label="Remove selected file"
+                      className="ml-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-white/20 text-[10px] transition hover:bg-white/35"
+                    >
+                      ×
+                    </button>
+                  </div>
+                  <p className="text-xs font-medium text-[#003441] tabular-nums">
+                    {formatBytes(selectedFile.size)}
+                    {fileIsArchive
+                      ? " · Archive (Docker-isolated preprocessing)"
+                      : " · Direct firmware image"}
+                    {fileIsLarge ? " · Auto chunked 3 MiB upload" : ""}
+                  </p>
+                  <p className="text-[11px] text-[#0F4C5C]/75">Click anywhere inside to replace file</p>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="empty"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                >
+                  <p className="text-sm font-bold text-[#003441]">
+                    {dragActive ? "Release to stage firmware" : "Drop firmware here, or click to browse"}
+                  </p>
+                  <p className="mt-1 text-xs text-[#0F4C5C]/80">
+                    Files larger than 3.5 MB automatically upload in chunked 3 MiB parts
+                  </p>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </motion.div>
 
-          {/* Explicit 2-row Format Legend */}
+          {/* Highlight-Reactive Format Chips */}
           <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <div className="glass-subtle rounded-xl p-3">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
-                Direct Firmware
+            <div
+              className={`rounded-2xl p-3.5 transition ${
+                selectedFile && !fileIsArchive
+                  ? "bg-[#CFE3EB]/55 ring-1 ring-[#003441]/45 backdrop-blur-md"
+                  : "glass-inset"
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
+                  Direct Firmware
+                </span>
+                {selectedFile && !fileIsArchive && (
+                  <span className="rounded-full bg-[#003441] px-2 py-0.5 text-[9px] font-bold uppercase text-white">
+                    Matched
+                  </span>
+                )}
               </div>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <div className="mt-2 flex flex-wrap gap-1.5">
                 {FIRMWARE_EXT.map((ext) => (
-                  <span key={ext} className="rounded-full bg-white/85 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#003441] ring-1 ring-[#CFE3EB]">
+                  <span
+                    key={ext}
+                    className="rounded-full bg-white/75 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#003441] ring-1 ring-[#CFE3EB]"
+                  >
                     {ext}
                   </span>
                 ))}
               </div>
             </div>
-            <div className="glass-subtle rounded-xl p-3">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
-                Docker-Isolated Archives
+
+            <div
+              className={`rounded-2xl p-3.5 transition ${
+                selectedFile && fileIsArchive
+                  ? "bg-[#CFE3EB]/65 ring-1 ring-[#003441]/45 backdrop-blur-md"
+                  : "glass-inset"
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
+                  Docker-Isolated Archives
+                </span>
+                {selectedFile && fileIsArchive && (
+                  <span className="rounded-full bg-[#003441] px-2 py-0.5 text-[9px] font-bold uppercase text-white">
+                    Matched
+                  </span>
+                )}
               </div>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <div className="mt-2 flex flex-wrap gap-1.5">
                 {ARCHIVE_EXT.map((ext) => (
-                  <span key={ext} className="rounded-full bg-[#CFE3EB]/90 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#003441]">
+                  <span
+                    key={ext}
+                    className="rounded-full bg-[#CFE3EB]/85 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#003441]"
+                  >
                     {ext}
                   </span>
                 ))}
@@ -636,37 +824,39 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
               value={deviceInfo}
               onChange={(e) => setDeviceInfo(e.target.value)}
               placeholder="e.g., OpenWrt x86 squashfs-combined or DVRF v0.3 MIPS"
-              className="mt-1.5 w-full rounded-xl border border-[#CFE3EB] bg-white/70 px-3.5 py-2.5 text-xs text-[#003441] placeholder-[#0F4C5C]/45 outline-none transition focus:border-[#0F4C5C] focus:bg-white/95"
+              className="glass-inset mt-1.5 w-full rounded-xl px-4 py-2.5 text-xs text-[#003441] placeholder-[#0F4C5C]/50 outline-none transition focus:bg-white/65 focus:ring-2 focus:ring-[#0F4C5C]/40"
             />
           </div>
 
           {isSubmitting && uploadStage && (
-            <div className="mt-4 flex items-center gap-2.5 rounded-xl bg-[#CFE3EB]/75 px-4 py-2.5 text-xs font-semibold text-[#003441]">
+            <div className="mt-4 flex items-center gap-2.5 rounded-xl bg-[#CFE3EB]/70 px-4 py-2.5 text-xs font-semibold text-[#003441] backdrop-blur-md">
               <span className="h-2 w-2 animate-pulse rounded-full bg-[#0F4C5C]" />
               <span>{uploadStage}</span>
             </div>
           )}
 
           {error && (
-            <div className="mt-4 rounded-xl bg-[#FBEAE8] px-4 py-2.5 text-xs font-semibold text-[#8C3B35]">
+            <div className="mt-4 rounded-xl bg-[#FBEAE8]/90 px-4 py-2.5 text-xs font-semibold text-[#8C3B35] ring-1 ring-[#E8A5A0]/50">
               {error}
             </div>
           )}
         </div>
 
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#CFE3EB]/80 pt-5">
-          <span className="text-[11px] font-medium text-[#0F4C5C]/80">
-            Zero execution · Read-only input · Sanitized evidence
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/65 pt-5">
+          <span className="text-[11px] font-medium text-[#0F4C5C]/85">
+            Read-only input · Sanitized evidence · Static inspection
           </span>
-          <button
+          <motion.button
             type="submit"
+            whileHover={!isSubmitting && selectedFile ? { scale: 1.02 } : undefined}
+            whileTap={!isSubmitting && selectedFile ? { scale: 0.97 } : undefined}
             disabled={isSubmitting || !selectedFile}
-            className="rounded-xl bg-[#003441] px-6 py-2.5 text-xs font-bold text-white transition hover:bg-[#0F4C5C] disabled:bg-[#CFE3EB] disabled:text-[#0F4C5C]"
+            className="rounded-xl bg-[#003441] px-6 py-2.5 text-xs font-bold text-white shadow-[0_8px_20px_rgba(0,52,65,0.24)] transition hover:bg-[#0F4C5C] disabled:bg-[#CFE3EB]/75 disabled:text-[#0F4C5C] disabled:shadow-none"
           >
             {isSubmitting ? uploadStage || "Uploading..." : "Start Static Scan"}
-          </button>
+          </motion.button>
         </div>
-      </form>
+      </motion.form>
     </section>
   );
 }
@@ -693,18 +883,18 @@ function CandidateSelector({ candidates, onSelectCandidate, isSubmitting }) {
   }
 
   return (
-    <div className="glass-surface mt-5 rounded-2xl p-6">
+    <div className="glass-panel mt-5 rounded-2xl p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <Eyebrow>Action Required · Candidate Selection</Eyebrow>
-          <h3 className="mt-1 text-base font-bold text-[#003441]">
+          <h3 className="mt-1 text-base font-extrabold text-[#003441]">
             Choose which firmware image to analyze
           </h3>
           <p className="mt-1 text-xs text-[#0F4C5C]/80">
             Multiple valid router firmware candidates were discovered inside the uploaded archive. IronRoot never merges images or guesses automatically.
           </p>
         </div>
-        <span className="rounded-full bg-[#FDF0E3] px-3 py-1 font-mono text-xs font-semibold text-[#8A4E1F] tabular-nums">
+        <span className="rounded-full bg-[#FDF0E3]/90 px-3 py-1 font-mono text-xs font-semibold text-[#8A4E1F] tabular-nums">
           {candidates.length} candidates
         </span>
       </div>
@@ -713,10 +903,13 @@ function CandidateSelector({ candidates, onSelectCandidate, isSubmitting }) {
         {candidates.map((cand) => {
           const isChosen = chosenId === cand.candidate_id;
           return (
-            <label
+            <motion.label
               key={cand.candidate_id}
-              className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 transition ${
-                isChosen ? "border-[#003441] bg-[#CFE3EB]/35" : "border-[#CFE3EB] bg-[#F9F9FA] hover:bg-[#CFE3EB]/20"
+              whileHover={{ y: -2 }}
+              className={`flex cursor-pointer items-start gap-3 rounded-2xl p-4 transition ${
+                isChosen
+                  ? "bg-[#CFE3EB]/55 ring-1 ring-[#003441]/55 backdrop-blur-md"
+                  : "glass-inset hover:bg-white/50"
               }`}
             >
               <input
@@ -730,23 +923,23 @@ function CandidateSelector({ candidates, onSelectCandidate, isSubmitting }) {
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="break-all font-mono text-xs font-bold text-[#003441]">{cand.filename}</span>
-                  <span className="rounded-full bg-[#CFE3EB] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#003441]">
+                  <span className="rounded-full bg-[#CFE3EB]/85 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#003441]">
                     {cand.detected_format}
                   </span>
-                  <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[10px] text-[#0F4C5C] ring-1 ring-[#CFE3EB] tabular-nums">
+                  <span className="glass-pill rounded-full px-2 py-0.5 font-mono text-[10px] text-[#0F4C5C] tabular-nums">
                     {formatBytes(cand.file_size)}
                   </span>
                 </div>
                 <p className="break-all font-mono text-[11px] text-[#0F4C5C]">Path: {cand.relative_path}</p>
                 <p className="break-all font-mono text-[10px] text-[#0F4C5C]/75">SHA-256: {cand.sha256}</p>
               </div>
-            </label>
+            </motion.label>
           );
         })}
       </div>
 
       {error && (
-        <div className="mt-4 rounded-xl bg-[#FBEAE8] px-3.5 py-2 text-xs font-semibold text-[#8C3B35]">
+        <div className="mt-4 rounded-xl bg-[#FBEAE8]/90 px-3.5 py-2 text-xs font-semibold text-[#8C3B35]">
           {error}
         </div>
       )}
@@ -756,7 +949,7 @@ function CandidateSelector({ candidates, onSelectCandidate, isSubmitting }) {
           type="button"
           onClick={handleConfirm}
           disabled={!chosenId || isSubmitting}
-          className="rounded-xl bg-[#003441] px-5 py-2 text-xs font-bold text-white transition hover:bg-[#0F4C5C] disabled:bg-[#CFE3EB] disabled:text-[#0F4C5C]"
+          className="rounded-xl bg-[#003441] px-5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#0F4C5C] disabled:bg-[#CFE3EB]/75 disabled:text-[#0F4C5C]"
         >
           {isSubmitting ? "Starting Analysis..." : "Analyze Selected Firmware"}
         </button>
@@ -766,14 +959,14 @@ function CandidateSelector({ candidates, onSelectCandidate, isSubmitting }) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Sticky Finding Inspector (Right Pane of Workbench)                         */
+/* Sticky Glass Finding Inspector (Right Pane of Workbench)                   */
 /* -------------------------------------------------------------------------- */
 
 function FindingInspector({ finding, checkedSteps, onToggleStep }) {
   if (!finding) {
     return (
-      <div className="glass-surface flex min-h-[340px] flex-col items-center justify-center rounded-2xl p-8 text-center">
-        <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-[#CFE3EB]/60 text-[#003441]">
+      <div className="glass-panel flex min-h-[340px] flex-col items-center justify-center rounded-2xl p-8 text-center">
+        <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-[#CFE3EB]/70 text-[#003441]">
           <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="11" cy="11" r="7" />
             <path d="M20 20l-3.5-3.5" />
@@ -789,195 +982,212 @@ function FindingInspector({ finding, checkedSteps, onToggleStep }) {
 
   const checklist = finding.remediation_checklist || [];
   const completedCount = checklist.filter((_, idx) => checkedSteps[`${finding.finding_id}:${idx}`]).length;
+  const checklistPct = checklist.length > 0 ? Math.round((completedCount / checklist.length) * 100) : 0;
 
   return (
-    <motion.div
-      key={finding.finding_id}
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.18, ease: "easeOut" }}
-      className="glass-surface rounded-2xl p-5 sm:p-6"
-    >
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#CFE3EB] pb-4">
-        <div className="min-w-0">
-          <Eyebrow>{CATEGORY_LABEL[finding.category] || finding.category}</Eyebrow>
-          <h4 className="mt-1 break-all font-mono text-sm font-bold text-[#003441]">
-            {finding.finding_id}
-          </h4>
-        </div>
-        <span className="shrink-0 rounded-full bg-[#F9F9FA] px-2.5 py-1 text-[10px] font-semibold text-[#0F4C5C] ring-1 ring-[#CFE3EB]">
-          {finding.status === "verified" ? "Verified" : "Requires review"}
-        </span>
-      </div>
-
-      {/* 3 Separate Risk Dimension Tiles (never collapsed) */}
-      <div className="mt-4 grid grid-cols-3 gap-2.5">
-        <div className="rounded-xl bg-[#F9F9FA] p-2.5 text-center ring-1 ring-[#CFE3EB]/80">
-          <div className="text-[9px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">Severity</div>
-          <div className="mt-1.5">
-            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${SEVERITY_BADGE_CLASS[finding.severity] || SEVERITY_BADGE_CLASS.unknown}`}>
-              {finding.severity}
-            </span>
+    <AnimatePresence mode="wait">
+      <motion.div
+        key={finding.finding_id}
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -4 }}
+        transition={{ duration: 0.18, ease: "easeOut" }}
+        className="glass-panel rounded-2xl p-5 sm:p-6"
+      >
+        {/* Header */}
+        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-white/65 pb-4">
+          <div className="min-w-0">
+            <Eyebrow>{CATEGORY_LABEL[finding.category] || finding.category}</Eyebrow>
+            <h4 className="mt-1 break-all font-mono text-sm font-bold text-[#003441]">
+              {finding.finding_id}
+            </h4>
           </div>
-        </div>
-        <div className="rounded-xl bg-[#F9F9FA] p-2.5 text-center ring-1 ring-[#CFE3EB]/80">
-          <div className="text-[9px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">Confidence</div>
-          <div className="mt-1.5 text-xs font-bold capitalize text-[#003441]">{finding.confidence}</div>
-        </div>
-        <div className="rounded-xl bg-[#F9F9FA] p-2.5 text-center ring-1 ring-[#CFE3EB]/80">
-          <div className="text-[9px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">Priority</div>
-          <div className="mt-1.5 font-mono text-xs font-bold text-[#003441]">
-            {String(finding.priority).split(" ")[0]}
-          </div>
-        </div>
-      </div>
-
-      {/* Priority Reasoning */}
-      {finding.priority_reason && (
-        <div className="mt-4 rounded-xl bg-[#CFE3EB]/35 px-3.5 py-2.5 text-[11px] leading-relaxed text-[#003441]">
-          <strong className="font-bold">Why this priority: </strong>
-          {finding.priority_reason}
-        </div>
-      )}
-
-      {/* Sanitized Evidence Block */}
-      <div className="mt-4">
-        <div className="mb-1.5 flex items-center justify-between">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
-            Sanitized Evidence
+          <span className="glass-pill shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold text-[#0F4C5C]">
+            {finding.status === "verified" ? "Verified" : "Requires review"}
           </span>
-          <CopyButton value={finding.evidence} label="Copy evidence" />
         </div>
-        <div className="break-words rounded-xl bg-[#003441] p-3.5 font-mono text-[11px] leading-relaxed text-[#F9F9FA]">
-          {finding.evidence}
-        </div>
-      </div>
 
-      {/* Remediation Summary */}
-      <div className="mt-4">
-        <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
-          Recommended Remediation
+        {/* 3 Separate Risk Dimension Tiles (never collapsed) */}
+        <div className="mt-4 grid grid-cols-3 gap-2.5">
+          <div className="glass-inset rounded-xl p-2.5 text-center">
+            <div className="text-[9px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">Severity</div>
+            <div className="mt-1.5">
+              <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${SEVERITY_BADGE_CLASS[finding.severity] || SEVERITY_BADGE_CLASS.unknown}`}>
+                {finding.severity}
+              </span>
+            </div>
+          </div>
+          <div className="glass-inset rounded-xl p-2.5 text-center">
+            <div className="text-[9px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">Confidence</div>
+            <div className="mt-1.5 text-xs font-extrabold capitalize text-[#003441]">{finding.confidence}</div>
+          </div>
+          <div className="glass-inset rounded-xl p-2.5 text-center">
+            <div className="text-[9px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">Priority</div>
+            <div className="mt-1.5 font-mono text-xs font-extrabold text-[#003441]">
+              {String(finding.priority).split(" ")[0]}
+            </div>
+          </div>
         </div>
-        <p className="mt-1 text-xs leading-relaxed text-[#003441]">{finding.remediation}</p>
-      </div>
 
-      {/* Interactive Developer Remediation Checklist */}
-      {checklist.length > 0 && (
+        {/* Priority Reasoning */}
+        {finding.priority_reason && (
+          <div className="mt-4 rounded-xl bg-[#CFE3EB]/45 px-3.5 py-2.5 text-[11px] leading-relaxed text-[#003441] ring-1 ring-white/60 backdrop-blur-md">
+            <strong className="font-bold">Why this priority: </strong>
+            {finding.priority_reason}
+          </div>
+        )}
+
+        {/* Sanitized Evidence Block */}
         <div className="mt-4">
-          <div className="mb-2 flex items-center justify-between">
+          <div className="mb-1.5 flex items-center justify-between">
             <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
-              Developer Checklist
+              Sanitized Evidence
             </span>
-            <span className="rounded-full bg-[#CFE3EB]/70 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#003441] tabular-nums">
-              {completedCount}/{checklist.length} done
-            </span>
+            <CopyButton value={finding.evidence} label="Copy evidence" />
           </div>
-          <ul className="space-y-1.5">
-            {checklist.map((step, idx) => {
-              const done = Boolean(checkedSteps[`${finding.finding_id}:${idx}`]);
-              return (
-                <li key={idx}>
-                  <button
-                    type="button"
-                    onClick={() => onToggleStep(finding.finding_id, idx)}
-                    className="flex w-full items-start gap-2.5 rounded-xl border border-[#CFE3EB] bg-[#F9F9FA] px-3 py-2 text-left text-[11px] leading-snug transition hover:bg-[#CFE3EB]/25"
-                  >
-                    <CheckDot checked={done} />
-                    <span className={done ? "text-[#0F4C5C]/50 line-through" : "text-[#003441]"}>
-                      {step}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          <div className="glass-terminal break-words rounded-xl p-3.5 font-mono text-[11px] leading-relaxed text-[#F9F9FA]">
+            {finding.evidence}
+          </div>
         </div>
-      )}
 
-      {/* Verification Steps */}
-      {finding.verification_steps?.length > 0 && (
-        <div className="mt-4 rounded-xl border border-[#CFE3EB] bg-[#F9F9FA] p-3.5">
+        {/* Remediation Summary */}
+        <div className="mt-4">
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
-            How to Verify Fix
+            Recommended Remediation
           </div>
-          <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-[#003441]">
-            {finding.verification_steps.map((v, idx) => (
-              <li key={idx}>{v}</li>
-            ))}
-          </ol>
+          <p className="mt-1 text-xs leading-relaxed text-[#003441]">{finding.remediation}</p>
         </div>
-      )}
-    </motion.div>
+
+        {/* Interactive Developer Remediation Checklist */}
+        {checklist.length > 0 && (
+          <div className="mt-4">
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
+                Developer Checklist
+              </span>
+              <span className="glass-pill rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#003441] tabular-nums">
+                {completedCount}/{checklist.length} done
+              </span>
+            </div>
+            <div className="mb-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/45">
+              <motion.div
+                className="h-full rounded-full bg-[#003441]"
+                initial={{ width: 0 }}
+                animate={{ width: `${checklistPct}%` }}
+                transition={{ duration: 0.25, ease: "easeOut" }}
+              />
+            </div>
+            <ul className="space-y-1.5">
+              {checklist.map((step, idx) => {
+                const done = Boolean(checkedSteps[`${finding.finding_id}:${idx}`]);
+                return (
+                  <li key={idx}>
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.99 }}
+                      onClick={() => onToggleStep(finding.finding_id, idx)}
+                      className={`flex w-full items-start gap-2.5 rounded-xl px-3 py-2 text-left text-[11px] leading-snug transition ${
+                        done
+                          ? "bg-[#CFE3EB]/35 ring-1 ring-[#0F4C5C]/20"
+                          : "glass-inset hover:bg-white/55"
+                      }`}
+                    >
+                      <CheckDot checked={done} />
+                      <span className={done ? "text-[#0F4C5C]/55 line-through" : "text-[#003441]"}>
+                        {step}
+                      </span>
+                    </motion.button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+
+        {/* Verification Steps */}
+        {finding.verification_steps?.length > 0 && (
+          <div className="glass-inset mt-4 rounded-xl p-3.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
+              How to Verify Fix
+            </div>
+            <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-[#003441]">
+              {finding.verification_steps.map((v, idx) => (
+                <li key={idx}>{v}</li>
+              ))}
+            </ol>
+          </div>
+        )}
+      </motion.div>
+    </AnimatePresence>
   );
 }
 
 /* -------------------------------------------------------------------------- */
-/* Validation & Live Operational Metrics Panel                                */
+/* Live Telemetry & Evaluation Metrics Panel (ML Diagnostics Removed)         */
 /* -------------------------------------------------------------------------- */
 
 function ValidationPanel({ validation, loading, error, onRefresh }) {
   const bench = validation?.benchmark;
   const op = validation?.operational;
-  const ml = bench?.ml_validation;
   const am = op?.archive_metrics;
   const archs = bench?.architectures_verified || [];
   const hasArchiveTelemetry = Boolean(am && am.archive_attempted > 0);
 
   return (
-    <section className="mt-10 border-t border-[#CFE3EB]/80 pt-8">
+    <section id="metrics-section" className="mt-10 scroll-mt-24 border-t border-white/70 pt-8">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-lg font-extrabold tracking-tight text-[#003441]">
             Live Telemetry &amp; Evaluation Metrics
           </h2>
-          <p className="mt-0.5 text-xs text-[#0F4C5C]/75">
+          <p className="mt-0.5 text-xs text-[#0F4C5C]/80">
             Real operational totals from SQLite alongside controlled-benchmark accuracy metrics.
           </p>
         </div>
         <div className="flex items-center gap-2">
           {bench?.executed_at && (
-            <span className="glass-subtle hidden rounded-full px-3 py-1 text-[10px] font-semibold text-[#003441] sm:inline-flex">
+            <span className="glass-pill hidden rounded-full px-3 py-1 text-[10px] font-semibold text-[#003441] sm:inline-flex">
               Benchmark run: {formatTimestamp(bench.executed_at)}
             </span>
           )}
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.96 }}
             onClick={onRefresh}
             disabled={loading}
-            className="rounded-xl bg-[#CFE3EB]/75 px-3.5 py-1.5 text-xs font-semibold text-[#003441] transition hover:bg-[#CFE3EB] disabled:opacity-50"
+            className="glass-pill rounded-xl px-3.5 py-1.5 text-xs font-semibold text-[#003441] transition hover:bg-white/75 disabled:opacity-50"
           >
             {loading ? "Refreshing..." : "Refresh"}
-          </button>
+          </motion.button>
         </div>
       </div>
 
       {error && (
-        <div className="mb-4 rounded-xl bg-[#FBEAE8] px-4 py-2.5 text-xs font-semibold text-[#8C3B35]">
+        <div className="mb-4 rounded-xl bg-[#FBEAE8]/90 px-4 py-2.5 text-xs font-semibold text-[#8C3B35]">
           {error}
         </div>
       )}
 
       {/* Real Live SQLite Metrics + Mandatory Benchmark FPR & Precision */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <div className="glass-surface rounded-2xl p-4">
+        <motion.div whileHover={{ y: -3 }} transition={{ type: "spring", stiffness: 360, damping: 24 }} className="glass-panel glass-panel-hover rounded-2xl p-4">
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">
             Live Extraction Rate
           </div>
           <div className="mt-1.5 text-2xl font-extrabold text-[#003441] tabular-nums">
             {op ? formatRate(op.extraction_success_rate) : "—"}
           </div>
-          <div className="mt-1 text-[11px] text-[#0F4C5C]/80 tabular-nums">
+          <div className="mt-1 text-[11px] text-[#0F4C5C]/85 tabular-nums">
             {op ? `${op.extraction_succeeded}/${op.extraction_attempted} live scans` : "—"}
           </div>
           {bench && (
-            <div className="mt-0.5 text-[10px] text-[#0F4C5C]/65 tabular-nums">
+            <div className="mt-0.5 text-[10px] text-[#0F4C5C]/70 tabular-nums">
               Benchmark: {formatRate(bench.extraction_success_rate)} ({bench.extraction_succeeded}/{bench.extraction_attempted})
             </div>
           )}
-        </div>
+        </motion.div>
 
-        <div className="glass-surface rounded-2xl p-4">
+        <motion.div whileHover={{ y: -3 }} transition={{ type: "spring", stiffness: 360, damping: 24 }} className="glass-panel glass-panel-hover rounded-2xl p-4">
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">
             Live Scan Duration
           </div>
@@ -986,49 +1196,53 @@ function ValidationPanel({ validation, loading, error, onRefresh }) {
               ? formatDuration(op.duration_stats.latest_seconds)
               : "—"}
           </div>
-          <div className="mt-1 text-[11px] text-[#0F4C5C]/80 tabular-nums">
+          <div className="mt-1 text-[11px] text-[#0F4C5C]/85 tabular-nums">
             {op?.duration_stats?.average_seconds != null
               ? `Avg: ${formatDuration(op.duration_stats.average_seconds)}`
               : "No completed scans yet"}
           </div>
-          <div className="mt-0.5 text-[10px] text-[#0F4C5C]/65 tabular-nums">
+          <div className="mt-0.5 text-[10px] text-[#0F4C5C]/70 tabular-nums">
             {op?.duration_stats?.count > 0
               ? `Across ${op.duration_stats.count} scan(s)`
               : "From SQLite telemetry"}
           </div>
-        </div>
+        </motion.div>
 
-        <div className="glass-surface rounded-2xl p-4">
+        <motion.div whileHover={{ y: -3 }} transition={{ type: "spring", stiffness: 360, damping: 24 }} className="glass-panel glass-panel-hover rounded-2xl p-4">
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">
             Live Findings
           </div>
           <div className="mt-1.5 text-2xl font-extrabold text-[#003441] tabular-nums">
             {op ? (op.total_findings ?? 0).toLocaleString() : "—"}
           </div>
-          <div className="mt-1 text-[11px] text-[#0F4C5C]/80 tabular-nums">
+          <div className="mt-1 text-[11px] text-[#0F4C5C]/85 tabular-nums">
             {op ? `${op.scans_completed ?? 0} completed scan(s)` : "—"}
           </div>
-          <div className="mt-0.5 text-[10px] text-[#0F4C5C]/65">
-            Stored in SQLite
-          </div>
-        </div>
+          <div className="mt-0.5 text-[10px] text-[#0F4C5C]/70">Stored in SQLite</div>
+        </motion.div>
 
-        <div className="glass-surface rounded-2xl p-4">
+        <motion.div whileHover={{ y: -3 }} transition={{ type: "spring", stiffness: 360, damping: 24 }} className="glass-panel glass-panel-hover rounded-2xl p-4">
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]/75">
             Benchmark FPR
           </div>
           <div className="mt-1.5 text-2xl font-extrabold text-[#003441] tabular-nums">
             {bench ? formatRate(bench.controlled_fpr) : "—"}
           </div>
-          <div className="mt-1 text-[11px] text-[#0F4C5C]/80 tabular-nums">
-            {bench ? `TP: ${bench.true_positive_count} · FP: ${bench.false_positive_count} · TN: ${bench.controlled_true_negatives}` : "—"}
+          <div className="mt-1 text-[11px] text-[#0F4C5C]/85 tabular-nums">
+            {bench
+              ? `TP: ${bench.true_positive_count} · FP: ${bench.false_positive_count} · TN: ${bench.controlled_true_negatives}`
+              : "—"}
           </div>
-          <div className="mt-0.5 text-[10px] text-[#0F4C5C]/65 tabular-nums">
+          <div className="mt-0.5 text-[10px] text-[#0F4C5C]/70 tabular-nums">
             {bench ? `FP / (FP + TN) · ${bench.controlled_benign_units} benign` : "Labelled fixtures"}
           </div>
-        </div>
+        </motion.div>
 
-        <div className="glass-dark col-span-2 rounded-2xl p-4 text-white lg:col-span-1">
+        <motion.div
+          whileHover={{ y: -3, scale: 1.015 }}
+          transition={{ type: "spring", stiffness: 360, damping: 24 }}
+          className="glass-dark-prism col-span-2 rounded-2xl p-4 text-white lg:col-span-1"
+        >
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#CFE3EB]">
             Precision
           </div>
@@ -1037,92 +1251,43 @@ function ValidationPanel({ validation, loading, error, onRefresh }) {
           </div>
           <div className="mt-1 text-[11px] text-[#CFE3EB]/85">Formula: TP / (TP + FP)</div>
           {archs.length > 0 && (
-            <div className="mt-1.5 inline-flex rounded-full bg-[#0F4C5C] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#CFE3EB]">
+            <div className="mt-1.5 inline-flex rounded-full bg-white/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#CFE3EB]">
               {archs.join(" · ")}
             </div>
           )}
-        </div>
+        </motion.div>
       </div>
 
-      {/* Separate Diagnostics Row */}
-      {(ml?.comparison || hasArchiveTelemetry) && (
-        <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-12">
-          {/* ML vs Baseline Comparison Table */}
-          {ml?.comparison && (
-            <div className={`glass-surface rounded-2xl p-5 ${hasArchiveTelemetry ? "lg:col-span-7" : "lg:col-span-12"}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <Eyebrow>ML Diagnostics (Separate from Live Telemetry)</Eyebrow>
-                  <h3 className="mt-1 text-sm font-bold text-[#003441]">
-                    Isolation Forest vs. Baseline Triage
-                  </h3>
-                </div>
-                <span className="glass-subtle rounded-full px-2.5 py-1 font-mono text-[10px] font-semibold text-[#0F4C5C]">
-                  {ml.dataset.total_binaries} binaries · k={ml.dataset.review_budget_k}
-                </span>
-              </div>
-
-              <div className="mt-3 overflow-x-auto">
-                <table className="w-full min-w-[420px] text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-[#CFE3EB] text-[10px] font-bold uppercase tracking-wider text-[#0F4C5C]">
-                      <th className="py-2 pr-3">Strategy</th>
-                      <th className="py-2 pr-3 text-right">Recall@k</th>
-                      <th className="py-2 pr-3 text-right">Precision@k</th>
-                      <th className="py-2 text-right">FPR@k</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#CFE3EB]/60">
-                    {[
-                      { key: "ml_isolation_forest", label: "Isolation Forest (ML)", highlight: true },
-                      { key: "baseline_file_size", label: "File-Size Baseline", highlight: false },
-                      { key: "baseline_alphabetical", label: "Alphabetical Baseline", highlight: false },
-                      { key: "baseline_random_expected", label: "Random Baseline (Expected)", highlight: false },
-                    ].map(({ key, label, highlight }) => {
-                      const row = ml.comparison[key];
-                      if (!row) return null;
-                      return (
-                        <tr key={key} className={highlight ? "bg-[#CFE3EB]/35 font-semibold" : ""}>
-                          <td className="py-2.5 pr-3 text-[#003441]">{label}</td>
-                          <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-[#003441]">{formatRate(row.recall_at_k)}</td>
-                          <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-[#003441]">{formatRate(row.precision_at_k)}</td>
-                          <td className="py-2.5 text-right font-mono tabular-nums text-[#003441]">{formatRate(row.controlled_fpr_at_k)}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {ml.ml_limitations && (
-                <p className="mt-3 text-[11px] leading-relaxed text-[#0F4C5C]/75">
-                  <strong className="text-[#003441]">Limitations: </strong>
-                  {ml.ml_limitations}
-                </p>
-              )}
-            </div>
-          )}
-
-          {/* Archive Operational Telemetry */}
-          {hasArchiveTelemetry && (
-            <div className={`glass-surface rounded-2xl p-5 ${ml?.comparison ? "lg:col-span-5" : "lg:col-span-12"}`}>
-              <Eyebrow>Archive Operational Telemetry</Eyebrow>
-              <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
-                <div className="glass-subtle rounded-xl p-3">
-                  <div className="text-[10px] text-[#0F4C5C]/75">Extraction rate</div>
-                  <div className="mt-0.5 font-mono text-base font-bold text-[#003441] tabular-nums">
-                    {formatRate(am.archive_extraction_success_rate)} ({am.archive_completed}/{am.archive_attempted})
-                  </div>
-                </div>
-                <div className="glass-subtle rounded-xl p-3">
-                  <div className="text-[10px] text-[#0F4C5C]/75">Security rejections</div>
-                  <div className="mt-0.5 font-mono text-base font-bold text-[#8C3B35] tabular-nums">
-                    {am.archive_security_rejected}
-                  </div>
-                </div>
+      {/* Conditional Archive Operational Telemetry */}
+      {hasArchiveTelemetry && (
+        <div className="glass-panel mt-5 rounded-2xl p-5">
+          <Eyebrow>Archive Operational Telemetry</Eyebrow>
+          <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+            <div className="glass-inset rounded-xl p-3">
+              <div className="text-[10px] text-[#0F4C5C]/75">Extraction rate</div>
+              <div className="mt-0.5 font-mono text-base font-bold text-[#003441] tabular-nums">
+                {formatRate(am.archive_extraction_success_rate)} ({am.archive_completed}/{am.archive_attempted})
               </div>
             </div>
-          )}
+            <div className="glass-inset rounded-xl p-3">
+              <div className="text-[10px] text-[#0F4C5C]/75">Discovery rate</div>
+              <div className="mt-0.5 font-mono text-base font-bold text-[#003441] tabular-nums">
+                {formatRate(am.firmware_discovery_success_rate)}
+              </div>
+            </div>
+            <div className="glass-inset rounded-xl p-3">
+              <div className="text-[10px] text-[#0F4C5C]/75">Security rejections</div>
+              <div className="mt-0.5 font-mono text-base font-bold text-[#8C3B35] tabular-nums">
+                {am.archive_security_rejected}
+              </div>
+            </div>
+            <div className="glass-inset rounded-xl p-3">
+              <div className="text-[10px] text-[#0F4C5C]/75">Unsupported / failed</div>
+              <div className="mt-0.5 font-mono text-base font-bold text-[#003441] tabular-nums">
+                {(am.archive_unsupported ?? 0) + (am.archive_failed ?? 0)}
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </section>
@@ -1149,11 +1314,15 @@ export default function Dashboard() {
 
   const [activeTab, setActiveTab] = useState("all");
   const [activeSeverity, setActiveSeverity] = useState(null);
+  const [priorityFilter, setPriorityFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedFindingId, setSelectedFindingId] = useState(null);
   const [checkedSteps, setCheckedSteps] = useState({});
+  const [hoveredInvLabel, setHoveredInvLabel] = useState(null);
 
+  const overviewRef = useRef(null);
+  const chartsRef = useRef(null);
   const workbenchRef = useRef(null);
 
   const loadBootstrap = useCallback(async () => {
@@ -1245,6 +1414,7 @@ export default function Dashboard() {
     setCheckedSteps({});
     setActiveTab("all");
     setActiveSeverity(null);
+    setPriorityFilter("");
     setStatusFilter("");
     setSearchQuery("");
     try {
@@ -1285,8 +1455,10 @@ export default function Dashboard() {
     setPollError("");
     setActiveTab("all");
     setActiveSeverity(null);
+    setPriorityFilter("");
     setStatusFilter("");
     setSearchQuery("");
+    setHoveredInvLabel(null);
   }
 
   const severityCounts = useMemo(() => {
@@ -1328,6 +1500,7 @@ export default function Dashboard() {
     return findings.filter((f) => {
       if (tabDef?.categories && !tabDef.categories.includes(f.category)) return false;
       if (activeSeverity && f.severity !== activeSeverity) return false;
+      if (priorityFilter && !String(f.priority || "").startsWith(priorityFilter)) return false;
       if (statusFilter && f.status !== statusFilter) return false;
       if (q) {
         const hay = `${f.finding_id} ${f.category} ${f.severity} ${f.confidence} ${f.priority} ${f.evidence} ${f.remediation}`.toLowerCase();
@@ -1335,7 +1508,7 @@ export default function Dashboard() {
       }
       return true;
     });
-  }, [findings, activeTab, activeSeverity, statusFilter, searchQuery]);
+  }, [findings, activeTab, activeSeverity, priorityFilter, statusFilter, searchQuery]);
 
   // Keep right-side inspector populated automatically when filtered findings exist.
   useEffect(() => {
@@ -1344,6 +1517,25 @@ export default function Dashboard() {
     } else if (!filteredFindings.some((f) => f.finding_id === selectedFindingId)) {
       setSelectedFindingId(filteredFindings[0].finding_id);
     }
+  }, [filteredFindings, selectedFindingId]);
+
+  // Arrow-key navigation inside the findings list.
+  useEffect(() => {
+    if (filteredFindings.length === 0) return undefined;
+    function onKeyDown(e) {
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      e.preventDefault();
+      const idx = filteredFindings.findIndex((f) => f.finding_id === selectedFindingId);
+      const nextIdx =
+        e.key === "ArrowDown"
+          ? Math.min(filteredFindings.length - 1, idx < 0 ? 0 : idx + 1)
+          : Math.max(0, idx <= 0 ? 0 : idx - 1);
+      setSelectedFindingId(filteredFindings[nextIdx].finding_id);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, [filteredFindings, selectedFindingId]);
 
   const selectedFinding = useMemo(
@@ -1386,12 +1578,13 @@ export default function Dashboard() {
   const stDisplay = STATUS_DISPLAY[scan?.status] || STATUS_DISPLAY.queued;
   const invTotal = scan?.inventory_summary?.total ?? 0;
   const invSegments = [
-    { label: "Bin", count: scan?.inventory_summary?.binary ?? 0, color: "#003441" },
-    { label: "Cfg", count: scan?.inventory_summary?.config_text ?? 0, color: "#0F4C5C" },
-    { label: "Lib", count: scan?.inventory_summary?.library ?? 0, color: "#94A3B8" },
-    { label: "Web", count: scan?.inventory_summary?.web_resource ?? 0, color: "#F0B88A" },
-    { label: "Other", count: scan?.inventory_summary?.other ?? 0, color: "#CFE3EB" },
+    { label: "Bin", full: "Binaries", count: scan?.inventory_summary?.binary ?? 0, color: "#003441" },
+    { label: "Cfg", full: "Config / Text", count: scan?.inventory_summary?.config_text ?? 0, color: "#0F4C5C" },
+    { label: "Lib", full: "Libraries", count: scan?.inventory_summary?.library ?? 0, color: "#94A3B8" },
+    { label: "Web", full: "Web Resources", count: scan?.inventory_summary?.web_resource ?? 0, color: "#F0B88A" },
+    { label: "Other", full: "Other Files", count: scan?.inventory_summary?.other ?? 0, color: "#CFE3EB" },
   ];
+  const activeInvSeg = invSegments.find((s) => s.label === hoveredInvLabel) || null;
 
   const totalFindings = RESULTS_STATUSES.has(scan?.status)
     ? (severityCounts.critical || 0) +
@@ -1406,50 +1599,94 @@ export default function Dashboard() {
     setCheckedSteps((prev) => ({ ...prev, [key]: !prev[key] }));
   }
 
+  function jumpToSeverity(sev) {
+    setActiveSeverity((prev) => (prev === sev ? null : sev));
+    workbenchRef.current?.scrollIntoView({ behavior: "smooth" });
+  }
+
+  function handleStageBarClick(data) {
+    const stageName = data?.activeLabel || data?.stage;
+    const tabId = STAGE_TO_TAB[stageName];
+    if (!tabId) return;
+    setActiveTab((prev) => (prev === tabId ? "all" : tabId));
+    workbenchRef.current?.scrollIntoView({ behavior: "smooth" });
+  }
+
+  function scrollToSection(id) {
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+  }
+
   return (
-    <div className="min-h-screen text-[#003441]">
-      {/* Sticky Frosted Glass Navigation Header */}
-      <header className="sticky top-0 z-30 border-b border-white/75 bg-white/65 shadow-[0_4px_24px_rgba(0,52,65,0.05)] backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
+    <div className="relative min-h-screen text-[#003441]">
+      <AmbientGlassBackdrop />
+
+      {/* Floating Transparent Glass Header */}
+      <div className="sticky top-3 z-30 mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8">
+        <header className="glass-nav flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-2.5 sm:px-5">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#003441] text-white shadow-sm">
-              <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 2.5l7.5 3.2v5.8c0 4.6-3.2 8.7-7.5 10-4.3-1.3-7.5-5.4-7.5-10V5.7L12 2.5z" />
-                <rect x="9" y="9" width="6" height="6" rx="1" />
-              </svg>
-            </div>
+            <img
+              src={ironrootLogo}
+              alt="IronRoot logo"
+              className="h-10 w-10 rounded-xl object-cover shadow-[0_6px_18px_rgba(0,52,65,0.22)] ring-1 ring-white/60"
+            />
             <div>
-              <div className="text-base font-extrabold leading-tight tracking-tight text-[#003441]">IronRoot</div>
-              <div className="text-[11px] text-[#0F4C5C]/75">Static Firmware Security Platform</div>
+              <div className="text-base font-extrabold leading-tight tracking-tight text-[#003441]">
+                IronRoot
+              </div>
+              <div className="text-[11px] font-medium text-[#0F4C5C]/75">
+                Static Firmware Security
+              </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          {/* Interactive Section Jump Pills */}
+          {scan && RESULTS_STATUSES.has(scan.status) && (
+            <nav aria-label="Dashboard sections" className="hidden items-center gap-1 rounded-xl bg-white/30 p-1 ring-1 ring-white/60 md:flex">
+              {[
+                { id: "overview-section", label: "Overview" },
+                { id: "charts-section", label: "Charts" },
+                { id: "findings-workbench", label: "Findings" },
+                { id: "metrics-section", label: "Metrics" },
+              ].map((navItem) => (
+                <button
+                  key={navItem.id}
+                  type="button"
+                  onClick={() => scrollToSection(navItem.id)}
+                  className="rounded-lg px-3 py-1 text-[11px] font-semibold text-[#0F4C5C] transition hover:bg-white/65 hover:text-[#003441]"
+                >
+                  {navItem.label}
+                </button>
+              ))}
+            </nav>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
             {scan && (
-              <button
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.96 }}
                 onClick={handleReset}
-                className="rounded-xl bg-[#CFE3EB]/75 px-3.5 py-1.5 text-xs font-semibold text-[#003441] transition hover:bg-[#CFE3EB]"
+                className="glass-pill rounded-xl px-3.5 py-1.5 text-xs font-semibold text-[#003441] transition hover:bg-white/80"
               >
                 New Scan
-              </button>
+              </motion.button>
             )}
-            <span className="inline-flex items-center gap-2 rounded-full bg-[#CFE3EB]/85 px-4 py-1.5 text-xs font-semibold text-[#003441] backdrop-blur-md">
+            <span className="glass-pill inline-flex items-center gap-2 rounded-full bg-[#CFE3EB]/65 px-3.5 py-1.5 text-xs font-semibold text-[#003441]">
               <motion.span
                 className="h-2 w-2 rounded-full bg-[#0F4C5C]"
-                animate={{ opacity: [1, 0.45, 1], scale: [1, 1.15, 1] }}
+                animate={{ opacity: [1, 0.4, 1], scale: [1, 1.18, 1] }}
                 transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
               />
               Safe Static Mode
             </span>
           </div>
-        </div>
-      </header>
+        </header>
+      </div>
 
       <main className="mx-auto max-w-[1440px] px-4 py-7 sm:px-6 lg:px-8">
         {/* Backend Connectivity Alert */}
         {connError && (
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E8A5A0] bg-[#FBEAE8] px-5 py-3.5 text-xs text-[#8C3B35]">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FBEAE8]/85 px-5 py-3.5 text-xs text-[#8C3B35] ring-1 ring-[#E8A5A0]/60 backdrop-blur-xl">
             <span>
               <strong>Backend connectivity issue:</strong> {connError}
             </span>
@@ -1472,12 +1709,12 @@ export default function Dashboard() {
         ) : (
           <div className="space-y-6">
             {/* Active Scan Header + Visual 5-Step Pipeline Stepper */}
-            <section className="glass-surface rounded-2xl p-5 sm:p-6">
+            <section id="overview-section" ref={overviewRef} className="glass-panel scroll-mt-24 rounded-2xl p-5 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <Eyebrow>Step 1 · Scan Target</Eyebrow>
-                    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${stDisplay.pill}`}>
+                    <Eyebrow>Scan Target</Eyebrow>
+                    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase backdrop-blur-md ${stDisplay.pill}`}>
                       <span className={`h-1.5 w-1.5 rounded-full ${stDisplay.dot}`} />
                       {stDisplay.label}
                     </span>
@@ -1501,24 +1738,31 @@ export default function Dashboard() {
                 </div>
 
                 <div className="flex flex-col items-end gap-2">
-                  <span className="rounded-xl bg-[#F9F9FA] px-3.5 py-1.5 font-mono text-lg font-bold text-[#003441] ring-1 ring-[#CFE3EB] tabular-nums">
+                  <span className="glass-inset rounded-xl px-3.5 py-1.5 font-mono text-lg font-extrabold text-[#003441] tabular-nums">
                     {scan.progress}%
                   </span>
                   {RESULTS_STATUSES.has(scan.status) && (
-                    <button
+                    <motion.button
                       type="button"
+                      whileTap={{ scale: 0.96 }}
                       onClick={() => workbenchRef.current?.scrollIntoView({ behavior: "smooth" })}
-                      className="rounded-xl bg-[#003441] px-3.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#0F4C5C]"
+                      className="rounded-xl bg-[#003441] px-3.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition hover:bg-[#0F4C5C]"
                     >
                       Jump to Findings ↓
-                    </button>
+                    </motion.button>
                   )}
                 </div>
               </div>
 
-              <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-[#CFE3EB]/50">
+              <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-white/45 ring-1 ring-white/60">
                 <motion.div
-                  className={`h-full rounded-full ${scan.status === "failed" ? "bg-[#E8A5A0]" : "bg-[#003441]"}`}
+                  className={`h-full rounded-full ${
+                    scan.status === "failed"
+                      ? "bg-[#E8A5A0]"
+                      : scan.progress < 100
+                      ? "progress-sheen bg-[#003441]"
+                      : "bg-[#003441]"
+                  }`}
                   initial={{ width: 0 }}
                   animate={{ width: `${Math.min(100, Math.max(0, scan.progress))}%` }}
                   transition={{ duration: 0.35, ease: "easeOut" }}
@@ -1528,80 +1772,102 @@ export default function Dashboard() {
               <PipelineStepper scan={scan} />
             </section>
 
-            {/* 4 Spacious KPI Summary Cards */}
+            {/* 4 Interactive Glass KPI Summary Cards */}
             <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {/* 1. File Inventory */}
-              <div className="glass-surface flex flex-col justify-between rounded-2xl p-5">
-                <div>
-                  <Eyebrow>File Inventory</Eyebrow>
-                  <div className="mt-2 flex items-baseline gap-2">
-                    <span className="text-3xl font-bold text-[#003441] tabular-nums">
-                      <CountUp value={invTotal} />
-                    </span>
-                    <span className="text-xs text-[#0F4C5C]/75">extracted files</span>
+              {/* 1. Interactive File Inventory */}
+              <motion.div whileHover={{ y: -3 }} transition={{ type: "spring", stiffness: 360, damping: 24 }} className="glass-panel glass-panel-hover flex flex-col justify-between rounded-2xl p-5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <Eyebrow>File Inventory</Eyebrow>
+                    <div className="mt-2 flex items-baseline gap-2">
+                      <span className="text-3xl font-extrabold text-[#003441] tabular-nums">
+                        <CountUp value={invTotal} />
+                      </span>
+                      <span className="text-xs text-[#0F4C5C]/75">extracted</span>
+                    </div>
                   </div>
+                  {activeInvSeg && invTotal > 0 && (
+                    <span className="glass-pill rounded-full px-2 py-0.5 font-mono text-[10px] font-bold text-[#003441] tabular-nums">
+                      {activeInvSeg.full}: {Math.round((activeInvSeg.count / invTotal) * 100)}%
+                    </span>
+                  )}
                 </div>
                 <div className="mt-4">
-                  <div className="flex h-2 w-full overflow-hidden rounded-full bg-[#F1F5F9]">
+                  <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-white/45 ring-1 ring-white/50">
                     {invTotal > 0 &&
                       invSegments.map((seg) =>
                         seg.count > 0 ? (
                           <div
                             key={seg.label}
-                            title={`${seg.label}: ${seg.count}`}
-                            style={{ width: `${(seg.count / invTotal) * 100}%`, backgroundColor: seg.color }}
+                            title={`${seg.full}: ${seg.count}`}
+                            onMouseEnter={() => setHoveredInvLabel(seg.label)}
+                            onMouseLeave={() => setHoveredInvLabel(null)}
+                            className="cursor-pointer transition-opacity"
+                            style={{
+                              width: `${(seg.count / invTotal) * 100}%`,
+                              backgroundColor: seg.color,
+                              opacity: !hoveredInvLabel || hoveredInvLabel === seg.label ? 1 : 0.35,
+                            }}
                           />
                         ) : null
                       )}
                   </div>
-                  <div className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#0F4C5C] tabular-nums">
+                  <div className="mt-2.5 flex flex-wrap gap-x-2.5 gap-y-1 text-[11px] text-[#0F4C5C] tabular-nums">
                     {invSegments.map((seg) => (
-                      <span key={seg.label} className="inline-flex items-center gap-1">
+                      <button
+                        key={seg.label}
+                        type="button"
+                        onMouseEnter={() => setHoveredInvLabel(seg.label)}
+                        onMouseLeave={() => setHoveredInvLabel(null)}
+                        className={`inline-flex items-center gap-1 rounded-md px-1 py-0.5 transition ${
+                          hoveredInvLabel === seg.label ? "bg-white/60 text-[#003441]" : ""
+                        }`}
+                      >
                         <span className="h-2 w-2 rounded-full" style={{ backgroundColor: seg.color }} />
                         {seg.label}: <strong className="text-[#003441]">{seg.count}</strong>
-                      </span>
+                      </button>
                     ))}
                   </div>
                 </div>
-              </div>
+              </motion.div>
 
               {/* 2. Isolation & Duration */}
-              <div className="glass-surface flex flex-col justify-between rounded-2xl p-5">
+              <motion.div whileHover={{ y: -3 }} transition={{ type: "spring", stiffness: 360, damping: 24 }} className="glass-panel glass-panel-hover flex flex-col justify-between rounded-2xl p-5">
                 <Eyebrow>Isolation &amp; Timing</Eyebrow>
                 <div className="my-2 flex items-center gap-3">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#003441] text-white">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#003441] text-white shadow-sm">
                     <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                       <rect x="4" y="11" width="16" height="10" rx="2" />
                       <path d="M8 11V7a4 4 0 018 0v4" />
                     </svg>
                   </div>
                   <div>
-                    <div className="text-sm font-bold text-[#003441]">
+                    <div className="text-sm font-extrabold text-[#003441]">
                       {scan.isolation_mode === "docker_isolated" || scan.archive_metadata?.isolation_mode === "docker_isolated"
                         ? "Docker Isolated"
                         : scan.isolation_mode?.startsWith("unisolated_")
                         ? "Unisolated Dev Mode"
                         : "Pending"}
                     </div>
-                    <div className="font-mono text-[11px] text-[#0F4C5C]/75">
+                    <div className="font-mono text-[11px] text-[#0F4C5C]/80">
                       {scan.extractor_engine || "Static analysis only"}
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center justify-between border-t border-[#CFE3EB]/70 pt-2.5 text-xs">
+                <div className="flex items-center justify-between border-t border-white/60 pt-2.5 text-xs">
                   <span className="text-[#0F4C5C]/75">Elapsed duration</span>
                   <span className="font-mono font-bold text-[#003441] tabular-nums">
                     {formatDuration(scan.duration_seconds)}
                   </span>
                 </div>
-              </div>
+              </motion.div>
 
-              {/* 3. Findings Summary */}
-              <div className="glass-surface flex flex-col justify-between rounded-2xl p-5">
+              {/* 3. Findings Summary with Clickable Severity Quick-Filters */}
+              <motion.div whileHover={{ y: -3 }} transition={{ type: "spring", stiffness: 360, damping: 24 }} className="glass-panel glass-panel-hover flex flex-col justify-between rounded-2xl p-5">
                 <div>
                   <Eyebrow>Findings Discovered</Eyebrow>
                   <div className="mt-2 flex items-baseline gap-2">
-                    <span className="text-3xl font-bold text-[#003441] tabular-nums">
+                    <span className="text-3xl font-extrabold text-[#003441] tabular-nums">
                       {totalFindings !== null ? <CountUp value={totalFindings} /> : "—"}
                     </span>
                     <span className="text-xs text-[#0F4C5C]/75">
@@ -1611,28 +1877,40 @@ export default function Dashboard() {
                 </div>
                 {totalFindings !== null ? (
                   <div className="mt-3 flex flex-wrap gap-1.5">
-                    <span className="rounded-full bg-[#FBEAE8] px-2.5 py-0.5 text-[11px] font-semibold text-[#8C3B35] tabular-nums">
+                    <button
+                      type="button"
+                      onClick={() => jumpToSeverity("critical")}
+                      className="rounded-full bg-[#FBEAE8]/90 px-2.5 py-0.5 text-[11px] font-bold text-[#8C3B35] ring-1 ring-[#E8A5A0]/50 transition hover:scale-105 tabular-nums"
+                    >
                       {severityCounts.critical || 0} Critical
-                    </span>
-                    <span className="rounded-full bg-[#FDF0E3] px-2.5 py-0.5 text-[11px] font-semibold text-[#8A4E1F] tabular-nums">
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => jumpToSeverity("high")}
+                      className="rounded-full bg-[#FDF0E3]/90 px-2.5 py-0.5 text-[11px] font-bold text-[#8A4E1F] ring-1 ring-[#F0B88A]/50 transition hover:scale-105 tabular-nums"
+                    >
                       {severityCounts.high || 0} High
-                    </span>
-                    <span className="rounded-full bg-[#CFE3EB] px-2.5 py-0.5 text-[11px] font-semibold text-[#003441] tabular-nums">
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => jumpToSeverity("medium")}
+                      className="rounded-full bg-[#CFE3EB]/85 px-2.5 py-0.5 text-[11px] font-bold text-[#003441] ring-1 ring-[#0F4C5C]/25 transition hover:scale-105 tabular-nums"
+                    >
                       {severityCounts.medium || 0} Med
-                    </span>
+                    </button>
                   </div>
                 ) : (
                   <p className="mt-3 text-[11px] text-[#0F4C5C]/75">
                     Hidden so failures never look like zero vulnerabilities.
                   </p>
                 )}
-              </div>
+              </motion.div>
 
-              {/* 4. Dark Glass Live Extraction Rate Donut */}
+              {/* 4. Dark Glass Prism Live Extraction Rate Donut */}
               <motion.div
-                whileHover={{ scale: 1.03, boxShadow: "0 16px 34px rgba(0,52,65,0.22)" }}
-                transition={{ duration: 0.15, ease: "easeOut" }}
-                className="glass-dark flex items-center justify-between gap-4 rounded-2xl p-5 text-white"
+                whileHover={{ y: -3, scale: 1.02 }}
+                transition={{ type: "spring", stiffness: 360, damping: 24 }}
+                className="glass-dark-prism flex items-center justify-between gap-4 rounded-2xl p-5 text-white"
               >
                 <div>
                   <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#CFE3EB]">
@@ -1658,7 +1936,7 @@ export default function Dashboard() {
                         stroke="none"
                       >
                         <Cell fill="#CFE3EB" />
-                        <Cell fill="#0F4C5C" />
+                        <Cell fill="rgba(255,255,255,0.16)" />
                       </Pie>
                     </PieChart>
                   </ResponsiveContainer>
@@ -1667,7 +1945,7 @@ export default function Dashboard() {
             </section>
 
             {pollError && (
-              <div className="rounded-2xl border border-[#E8A5A0] bg-[#FBEAE8] px-4 py-3 text-xs font-semibold text-[#8C3B35]">
+              <div className="rounded-2xl bg-[#FBEAE8]/85 px-4 py-3 text-xs font-semibold text-[#8C3B35] ring-1 ring-[#E8A5A0]/60 backdrop-blur-md">
                 {pollError}
               </div>
             )}
@@ -1675,15 +1953,15 @@ export default function Dashboard() {
             {/* Archive & Selected Firmware Metadata */}
             {scan.archive_metadata && (
               <div className="grid gap-4 md:grid-cols-2">
-                <div className="glass-surface rounded-2xl p-5 text-xs">
+                <div className="glass-panel rounded-2xl p-5 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Eyebrow>Original Uploaded Archive</Eyebrow>
                     <div className="flex gap-1.5">
-                      <span className="rounded-full bg-[#CFE3EB] px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-[#003441]">
+                      <span className="rounded-full bg-[#CFE3EB]/85 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-[#003441]">
                         {scan.archive_metadata.detected_format}
                       </span>
                       {scan.archive_metadata.security_rejected && (
-                        <span className="rounded-full bg-[#FBEAE8] px-2.5 py-0.5 text-[10px] font-bold text-[#8C3B35]">
+                        <span className="rounded-full bg-[#FBEAE8]/90 px-2.5 py-0.5 text-[10px] font-bold text-[#8C3B35]">
                           Security Rejection
                         </span>
                       )}
@@ -1701,19 +1979,25 @@ export default function Dashboard() {
                 </div>
 
                 {scan.firmware_metadata && (
-                  <div className="glass-surface rounded-2xl p-5 text-xs">
+                  <div className="glass-panel rounded-2xl p-5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Eyebrow>Selected Firmware Image</Eyebrow>
-                      <span className="rounded-full bg-[#CFE3EB] px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#003441]">
+                      <span className="rounded-full bg-[#CFE3EB]/85 px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#003441]">
                         {scan.firmware_metadata.detected_format}
                       </span>
                     </div>
                     <div className="mt-2.5 space-y-1 text-[11px] text-[#0F4C5C]">
-                      <div className="break-all">File: <strong className="font-mono text-[#003441]">{scan.firmware_metadata.filename}</strong> ({formatBytes(scan.firmware_metadata.file_size)})</div>
+                      <div className="break-all">
+                        File: <strong className="font-mono text-[#003441]">{scan.firmware_metadata.filename}</strong> ({formatBytes(scan.firmware_metadata.file_size)})
+                      </div>
                       {scan.firmware_metadata.relative_archive_path && (
-                        <div className="break-all font-mono text-[10px]">Archive path: {scan.firmware_metadata.relative_archive_path}</div>
+                        <div className="break-all font-mono text-[10px]">
+                          Archive path: {scan.firmware_metadata.relative_archive_path}
+                        </div>
                       )}
-                      <div className="break-all font-mono text-[10px] text-[#0F4C5C]/75">Firmware SHA-256: {scan.firmware_metadata.sha256}</div>
+                      <div className="break-all font-mono text-[10px] text-[#0F4C5C]/75">
+                        Firmware SHA-256: {scan.firmware_metadata.sha256}
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1730,7 +2014,7 @@ export default function Dashboard() {
             )}
 
             {scan.status === "unsupported" && (
-              <div className="rounded-2xl border border-[#CFE3EB] bg-[#F1F5F9] p-6 text-center">
+              <div className="glass-panel rounded-2xl p-6 text-center">
                 <h3 className="text-base font-bold text-[#003441]">Unsupported Firmware or Archive</h3>
                 <p className="mx-auto mt-1.5 max-w-xl text-xs leading-relaxed text-[#0F4C5C]">
                   {scan.error_message ||
@@ -1740,13 +2024,13 @@ export default function Dashboard() {
             )}
 
             {scan.status === "failed" && (
-              <div className="rounded-2xl border border-[#E8A5A0] bg-[#FBEAE8] p-6">
+              <div className="rounded-2xl bg-[#FBEAE8]/85 p-6 ring-1 ring-[#E8A5A0]/60 backdrop-blur-xl">
                 <h3 className="text-base font-bold text-[#8C3B35]">Assessment Failed</h3>
                 <p className="mt-1 text-xs text-[#8C3B35]">
                   Finding counts are intentionally hidden because the assessment did not finish. A failed scan never indicates zero vulnerabilities.
                 </p>
                 {scan.error_message && (
-                  <p className="mt-3 rounded-xl bg-white/80 px-3.5 py-2.5 font-mono text-[11px] text-[#8C3B35]">
+                  <p className="mt-3 rounded-xl bg-white/75 px-3.5 py-2.5 font-mono text-[11px] text-[#8C3B35]">
                     {scan.error_message}
                   </p>
                 )}
@@ -1764,7 +2048,7 @@ export default function Dashboard() {
             {RESULTS_STATUSES.has(scan.status) && (
               <>
                 {scan.status === "partial" && scan.failed_stages?.length > 0 && (
-                  <div className="rounded-2xl border border-[#F0B88A] bg-[#FDF0E3] px-5 py-3.5 text-xs text-[#8A4E1F]">
+                  <div className="rounded-2xl bg-[#FDF0E3]/85 px-5 py-3.5 text-xs text-[#8A4E1F] ring-1 ring-[#F0B88A]/60 backdrop-blur-xl">
                     <div className="font-bold">
                       Partial Results — {scan.failed_stages.length} scanner module(s) failed; remaining findings preserved:
                     </div>
@@ -1776,8 +2060,8 @@ export default function Dashboard() {
                   </div>
                 )}
 
-                {/* Visual Overview Row: Unified Rings+Legend | Stacked Bar Chart */}
-                <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                {/* Visual Overview Row: Unified Rings+Legend | Interactive Stacked Bar Chart */}
+                <section id="charts-section" ref={chartsRef} className="grid scroll-mt-24 grid-cols-1 gap-5 lg:grid-cols-12">
                   <div className="lg:col-span-5">
                     <SeverityDistributionCard
                       counts={severityCounts}
@@ -1786,19 +2070,18 @@ export default function Dashboard() {
                     />
                   </div>
 
-                  <div className="glass-surface flex flex-col rounded-2xl p-6 lg:col-span-7">
+                  <div className="glass-panel glass-panel-hover flex flex-col rounded-2xl p-6 lg:col-span-7">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <Eyebrow>Scanner Coverage</Eyebrow>
-                        <h3 className="mt-1 text-base font-bold text-[#003441]">
+                        <h3 className="mt-1 text-base font-extrabold text-[#003441]">
                           Findings by scanning stage
                         </h3>
                         <p className="text-xs text-[#0F4C5C]/75">
-                          Top active bucket: <strong className="text-[#003441]">{priorityHeadline}</strong> (severity × confidence)
+                          Top active bucket: <strong className="text-[#003441]">{priorityHeadline}</strong> · Click any bar to filter
                         </p>
                       </div>
-                      {/* Explicit inline bar legend */}
-                      <div className="flex flex-wrap items-center gap-3 rounded-xl bg-[#F9F9FA] px-3 py-1.5 text-[10px] font-semibold text-[#003441] ring-1 ring-[#CFE3EB]/80">
+                      <div className="glass-inset flex flex-wrap items-center gap-3 rounded-xl px-3 py-1.5 text-[10px] font-semibold text-[#003441]">
                         {[
                           { label: "Critical", color: "#E8A5A0" },
                           { label: "High", color: "#F0B88A" },
@@ -1813,16 +2096,19 @@ export default function Dashboard() {
                       </div>
                     </div>
 
-                    <div className="mt-5 h-[220px] w-full flex-1">
+                    <div className="mt-5 h-[225px] w-full flex-1">
                       <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={stageChartData} margin={{ top: 8, right: 8, left: -20, bottom: 0 }} barCategoryGap="28%">
-                          <CartesianGrid stroke="#CFE3EB" strokeDasharray="3 3" vertical={false} />
-                          <XAxis dataKey="stage" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: "#003441", fontWeight: 600 }} />
+                        <BarChart
+                          data={stageChartData}
+                          margin={{ top: 8, right: 8, left: -20, bottom: 0 }}
+                          barCategoryGap="26%"
+                          onClick={handleStageBarClick}
+                          style={{ cursor: "pointer" }}
+                        >
+                          <CartesianGrid stroke="rgba(15,76,92,0.14)" strokeDasharray="3 3" vertical={false} />
+                          <XAxis dataKey="stage" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: "#003441", fontWeight: 700 }} />
                           <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: "#0F4C5C" }} />
-                          <Tooltip
-                            cursor={{ fill: "rgba(207,227,235,0.35)" }}
-                            contentStyle={{ borderRadius: "12px", border: "1px solid #CFE3EB", backgroundColor: "#FFFFFF", fontSize: "11px" }}
-                          />
+                          <Tooltip cursor={{ fill: "rgba(207,227,235,0.32)" }} content={<StageChartTooltip />} />
                           <Bar dataKey="critical" stackId="s" name="Critical" fill={SEVERITY_COLORS.critical} isAnimationActive={false} shape={<AnimatedBarShape />} />
                           <Bar dataKey="high" stackId="s" name="High" fill={SEVERITY_COLORS.high} isAnimationActive={false} shape={<AnimatedBarShape />} />
                           <Bar dataKey="medium" stackId="s" name="Medium" fill={SEVERITY_COLORS.medium} isAnimationActive={false} shape={<AnimatedBarShape />} />
@@ -1833,17 +2119,17 @@ export default function Dashboard() {
                   </div>
                 </section>
 
-                {/* Master-Detail Findings Workbench */}
-                <section ref={workbenchRef} className="scroll-mt-20">
+                {/* Interactive Master-Detail Findings Workbench */}
+                <section id="findings-workbench" ref={workbenchRef} className="scroll-mt-24">
                   <div className="mb-3.5">
-                    <Eyebrow>Step 2 · Findings &amp; Remediation Workbench</Eyebrow>
-                    <h2 className="mt-1 text-lg font-bold tracking-tight text-[#003441]">
+                    <Eyebrow>Findings &amp; Remediation Workbench</Eyebrow>
+                    <h2 className="mt-1 text-lg font-extrabold tracking-tight text-[#003441]">
                       Inspect Evidence &amp; Developer Checklists
                     </h2>
                   </div>
 
-                  {/* Single Clean Filter Toolbar */}
-                  <div className="glass-surface rounded-2xl p-4">
+                  {/* Frosted Glass Filter Bar with Sliding Tabs */}
+                  <div className="glass-panel rounded-2xl p-4">
                     <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
                       <div className="flex gap-1.5 overflow-x-auto pb-1 xl:pb-0">
                         {MODULE_TABS.map((tab) => {
@@ -1854,13 +2140,20 @@ export default function Dashboard() {
                               type="button"
                               onClick={() => setActiveTab(tab.id)}
                               className={`relative shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                                active ? "bg-[#003441] text-white" : "bg-[#F9F9FA] text-[#0F4C5C] ring-1 ring-[#CFE3EB] hover:bg-[#CFE3EB]/50"
+                                active ? "text-white" : "text-[#0F4C5C] hover:bg-white/45 hover:text-[#003441]"
                               }`}
                             >
+                              {active && (
+                                <motion.span
+                                  layoutId="activeModuleTab"
+                                  transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                                  className="absolute inset-0 -z-10 rounded-xl bg-[#003441] shadow-sm"
+                                />
+                              )}
                               {tab.label}
                               <span
                                 className={`ml-1.5 rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
-                                  active ? "bg-[#0F4C5C] text-[#CFE3EB]" : "bg-[#CFE3EB]/70 text-[#003441]"
+                                  active ? "bg-white/18 text-[#CFE3EB]" : "bg-[#CFE3EB]/75 text-[#003441]"
                                 }`}
                               >
                                 {tabCounts[tab.id] ?? 0}
@@ -1871,23 +2164,58 @@ export default function Dashboard() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          type="text"
-                          value={searchQuery}
-                          onChange={(e) => setSearchQuery(e.target.value)}
-                          placeholder="Search ID, file, CVE, or evidence…"
-                          className="w-full rounded-xl border border-[#CFE3EB] bg-[#F9F9FA] px-3.5 py-1.5 text-xs text-[#003441] placeholder-[#0F4C5C]/50 outline-none focus:border-[#0F4C5C] sm:w-56"
-                        />
+                        {/* Priority Quick-Filter Pills */}
+                        <div className="glass-inset inline-flex items-center gap-0.5 rounded-xl p-0.5">
+                          {PRIORITY_FILTERS.map((p) => {
+                            const selected = priorityFilter === p;
+                            return (
+                              <button
+                                key={p || "all"}
+                                type="button"
+                                onClick={() => setPriorityFilter(p)}
+                                className={`rounded-lg px-2 py-1 font-mono text-[10px] font-bold transition ${
+                                  selected
+                                    ? "bg-[#003441] text-white"
+                                    : "text-[#0F4C5C] hover:bg-white/55"
+                                }`}
+                              >
+                                {p || "All"}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="relative w-full sm:w-52">
+                          <input
+                            type="text"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            placeholder="Search ID, file, CVE…"
+                            className="glass-inset w-full rounded-xl py-1.5 pl-3.5 pr-7 text-xs text-[#003441] placeholder-[#0F4C5C]/50 outline-none focus:bg-white/65 focus:ring-1 focus:ring-[#0F4C5C]"
+                          />
+                          {searchQuery && (
+                            <button
+                              type="button"
+                              onClick={() => setSearchQuery("")}
+                              aria-label="Clear search"
+                              className="absolute right-2 top-1/2 flex h-4 w-4 -translate-y-1/2 items-center justify-center rounded-full bg-[#CFE3EB] text-[10px] font-bold text-[#003441]"
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+
                         <select
                           aria-label="Filter verification status"
                           value={statusFilter}
                           onChange={(e) => setStatusFilter(e.target.value)}
-                          className="rounded-xl border border-[#CFE3EB] bg-[#F9F9FA] px-3 py-1.5 text-xs font-medium text-[#003441] outline-none"
+                          className="glass-inset rounded-xl px-3 py-1.5 text-xs font-medium text-[#003441] outline-none"
                         >
                           <option value="">All statuses</option>
                           <option value="requires_review">Requires review</option>
                           <option value="verified">Verified</option>
                         </select>
+
                         {activeSeverity && (
                           <button
                             type="button"
@@ -1903,31 +2231,31 @@ export default function Dashboard() {
 
                   {/* Master-Detail Split Grid */}
                   <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-12">
-                    {/* Left: Scannable Findings List */}
-                    <div className="glass-surface rounded-2xl lg:col-span-6 xl:col-span-7">
-                      <div className="flex items-center justify-between border-b border-[#CFE3EB] px-5 py-3 text-xs">
+                    {/* Left: Scannable Translucent Findings List */}
+                    <div className="glass-panel overflow-hidden rounded-2xl lg:col-span-6 xl:col-span-7">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/65 px-5 py-3 text-xs">
                         <span className="font-bold text-[#003441] tabular-nums">
                           Showing {filteredFindings.length} of {findings.length} findings
                         </span>
-                        <span className="text-[11px] text-[#0F4C5C]/70">
-                          Click any item to inspect →
+                        <span className="glass-pill hidden rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#0F4C5C] sm:inline-flex">
+                          ↑↓ Keys to navigate
                         </span>
                       </div>
 
                       <AnimatePresence mode="wait">
                         <motion.div
-                          key={`${activeTab}-${activeSeverity || "all"}-${statusFilter}`}
+                          key={`${activeTab}-${activeSeverity || "all"}-${priorityFilter || "all"}-${statusFilter}`}
                           initial={{ opacity: 0, y: 6 }}
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0 }}
-                          transition={{ duration: 0.18, ease: "easeOut" }}
+                          transition={{ duration: 0.16, ease: "easeOut" }}
                         >
                           {filteredFindings.length === 0 ? (
                             <div className="px-6 py-14 text-center text-xs text-[#0F4C5C]">
                               No findings match the current filters.
                             </div>
                           ) : (
-                            <ul className="max-h-[680px] divide-y divide-[#CFE3EB]/70 overflow-y-auto">
+                            <ul className="max-h-[680px] divide-y divide-white/55 overflow-y-auto">
                               {filteredFindings.map((f) => {
                                 const selected = selectedFindingId === f.finding_id;
                                 return (
@@ -1936,17 +2264,21 @@ export default function Dashboard() {
                                       type="button"
                                       onClick={() => setSelectedFindingId(f.finding_id)}
                                       className={`relative w-full px-5 py-4 text-left transition ${
-                                        selected ? "bg-[#CFE3EB]/30" : "hover:bg-[#F9F9FA]"
+                                        selected ? "bg-[#CFE3EB]/42" : "hover:bg-white/38"
                                       }`}
                                     >
                                       {selected && (
-                                        <span className="absolute inset-y-0 left-0 w-1 rounded-r bg-[#003441]" />
+                                        <motion.span
+                                          layoutId="selectedFindingAccent"
+                                          transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                                          className="absolute inset-y-0 left-0 w-1 rounded-r bg-[#003441]"
+                                        />
                                       )}
                                       <div className="flex flex-wrap items-center gap-2">
                                         <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${SEVERITY_BADGE_CLASS[f.severity] || SEVERITY_BADGE_CLASS.unknown}`}>
                                           {f.severity}
                                         </span>
-                                        <span className="rounded-md bg-[#F9F9FA] px-2 py-0.5 font-mono text-[10px] font-bold text-[#003441] ring-1 ring-[#CFE3EB]">
+                                        <span className="glass-pill rounded-md px-2 py-0.5 font-mono text-[10px] font-bold text-[#003441]">
                                           {String(f.priority).split(" ")[0]}
                                         </span>
                                         <span className="text-[11px] font-semibold text-[#0F4C5C]">
@@ -1969,9 +2301,9 @@ export default function Dashboard() {
                       </AnimatePresence>
                     </div>
 
-                    {/* Right: Sticky Inspector */}
+                    {/* Right: Sticky Glass Inspector */}
                     <div className="lg:col-span-6 xl:col-span-5">
-                      <div className="lg:sticky lg:top-20">
+                      <div className="lg:sticky lg:top-24">
                         <FindingInspector
                           finding={selectedFinding}
                           checkedSteps={checkedSteps}
