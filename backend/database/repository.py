@@ -9,12 +9,15 @@ from typing import Any, Optional, Union
 
 from backend.database.db import get_connection
 from backend.models import (
+    ArchiveMetadata,
     FileType,
     Finding,
     FindingCategory,
     FindingConfidence,
     FindingSeverity,
     FindingStatus,
+    FirmwareCandidate,
+    FirmwareMetadata,
     InventoryFile,
     InventorySummary,
     ScanRecord,
@@ -38,6 +41,21 @@ _ALLOWED_SCAN_UPDATE_FIELDS = frozenset(
         "started_at",
         "completed_at",
         "duration_seconds",
+        "is_archive",
+        "archive_format",
+        "archive_extracted_size",
+        "archive_entries_count",
+        "archive_candidate_count",
+        "archive_duration_seconds",
+        "archive_isolation_mode",
+        "archive_warnings",
+        "archive_failure_reason",
+        "archive_security_rejected",
+        "selected_firmware_filename",
+        "selected_firmware_rel_path",
+        "selected_firmware_sha256",
+        "selected_firmware_size",
+        "selected_firmware_format",
     }
 )
 
@@ -97,7 +115,7 @@ def update_scan(db_path: Path, scan_id: str, **fields: Any) -> None:
     assignments = ", ".join(f"{key} = ?" for key in fields)
     values: list[Any] = []
     for key, val in fields.items():
-        if key == "failed_stages" and isinstance(val, list):
+        if key in ("failed_stages", "archive_warnings") and isinstance(val, list):
             values.append(json.dumps(val))
         else:
             values.append(val)
@@ -107,7 +125,7 @@ def update_scan(db_path: Path, scan_id: str, **fields: Any) -> None:
 
 
 def get_scan(db_path: Path, scan_id: str) -> Optional[ScanRecord]:
-    """Fetch a scan record along with aggregated inventory and severity summaries."""
+    """Fetch a scan record along with aggregated inventory, severity, archive, and candidate metadata."""
     with get_connection(db_path) as conn:
         row = conn.execute("SELECT * FROM scans WHERE scan_id = ?", (scan_id,)).fetchone()
         if row is None:
@@ -140,12 +158,80 @@ def get_scan(db_path: Path, scan_id: str) -> Optional[ScanRecord]:
             unknown=sev_counts.get("unknown", 0),
         )
 
-    raw_failed = row["failed_stages"] if "failed_stages" in row.keys() else "[]"
+        cand_table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='firmware_candidates'"
+        ).fetchone()
+        cand_rows = (
+            conn.execute(
+                """
+                SELECT candidate_id, filename, relative_path, file_size, sha256,
+                       detected_format, discovery_reason, selected
+                FROM firmware_candidates
+                WHERE scan_id = ?
+                ORDER BY relative_path ASC
+                """,
+                (scan_id,),
+            ).fetchall()
+            if cand_table is not None
+            else []
+        )
+
+    keys = set(row.keys())
+    raw_failed = row["failed_stages"] if "failed_stages" in keys else "[]"
     try:
         parsed_failed = json.loads(raw_failed) if raw_failed else []
         failed_stages = [str(x) for x in parsed_failed] if isinstance(parsed_failed, list) else []
     except (json.JSONDecodeError, TypeError):
         failed_stages = []
+
+    raw_warnings = row["archive_warnings"] if "archive_warnings" in keys else "[]"
+    try:
+        parsed_warnings = json.loads(raw_warnings) if raw_warnings else []
+        archive_warnings = [str(x) for x in parsed_warnings] if isinstance(parsed_warnings, list) else []
+    except (json.JSONDecodeError, TypeError):
+        archive_warnings = []
+
+    is_archive = bool(row["is_archive"]) if "is_archive" in keys else False
+    archive_metadata: Optional[ArchiveMetadata] = None
+    if is_archive:
+        archive_metadata = ArchiveMetadata(
+            original_filename=row["filename"],
+            archive_sha256=row["sha256"],
+            detected_format=row["archive_format"] or "unknown",
+            compressed_size=row["file_size"],
+            actual_extracted_size=row["archive_extracted_size"],
+            entries_count=row["archive_entries_count"],
+            candidate_count=row["archive_candidate_count"],
+            duration_seconds=row["archive_duration_seconds"],
+            isolation_mode=row["archive_isolation_mode"],
+            security_rejected=bool(row["archive_security_rejected"]),
+            warnings=archive_warnings,
+            failure_reason=row["archive_failure_reason"],
+        )
+
+    firmware_metadata: Optional[FirmwareMetadata] = None
+    if "selected_firmware_sha256" in keys and row["selected_firmware_sha256"]:
+        firmware_metadata = FirmwareMetadata(
+            filename=row["selected_firmware_filename"] or row["filename"],
+            relative_archive_path=row["selected_firmware_rel_path"],
+            sha256=row["selected_firmware_sha256"],
+            file_size=int(row["selected_firmware_size"] or 0),
+            detected_format=row["selected_firmware_format"] or "raw_firmware",
+        )
+
+    candidates = [
+        FirmwareCandidate(
+            candidate_id=r["candidate_id"],
+            filename=r["filename"],
+            relative_path=r["relative_path"],
+            file_size=int(r["file_size"]),
+            sha256=r["sha256"],
+            detected_format=r["detected_format"],
+            discovery_reason=r["discovery_reason"],
+            selected=bool(r["selected"]),
+        )
+        for r in cand_rows
+    ]
 
     return ScanRecord(
         scan_id=row["scan_id"],
@@ -157,7 +243,7 @@ def get_scan(db_path: Path, scan_id: str) -> Optional[ScanRecord]:
         progress=row["progress"],
         stage_message=row["stage_message"],
         extractor_engine=row["extractor_engine"],
-        isolation_mode=row["isolation_mode"] if "isolation_mode" in row.keys() else None,
+        isolation_mode=row["isolation_mode"] if "isolation_mode" in keys else None,
         failed_stages=failed_stages,
         extraction_attempted=bool(row["extraction_attempted"]),
         extraction_succeeded=bool(row["extraction_succeeded"]),
@@ -169,7 +255,88 @@ def get_scan(db_path: Path, scan_id: str) -> Optional[ScanRecord]:
         created_at=row["created_at"],
         inventory_summary=inv_summary,
         severity_summary=sev_summary,
+        is_archive=is_archive,
+        archive_metadata=archive_metadata,
+        firmware_metadata=firmware_metadata,
+        firmware_candidates=candidates,
     )
+
+
+def replace_firmware_candidates(
+    db_path: Path,
+    scan_id: str,
+    candidates: list[FirmwareCandidate],
+) -> None:
+    """Atomically store discovered firmware candidates for an archive scan."""
+    now = utc_now_iso()
+    with get_connection(db_path) as conn:
+        conn.execute("DELETE FROM firmware_candidates WHERE scan_id = ?", (scan_id,))
+        if candidates:
+            conn.executemany(
+                """
+                INSERT INTO firmware_candidates (
+                    candidate_id, scan_id, filename, relative_path, file_size,
+                    sha256, detected_format, discovery_reason, selected, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        c.candidate_id,
+                        scan_id,
+                        c.filename,
+                        c.relative_path,
+                        c.file_size,
+                        c.sha256,
+                        c.detected_format,
+                        c.discovery_reason,
+                        1 if c.selected else 0,
+                        now,
+                    )
+                    for c in candidates
+                ],
+            )
+
+
+def get_firmware_candidate(
+    db_path: Path,
+    scan_id: str,
+    candidate_id: str,
+) -> Optional[FirmwareCandidate]:
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT candidate_id, filename, relative_path, file_size, sha256,
+                   detected_format, discovery_reason, selected
+            FROM firmware_candidates
+            WHERE scan_id = ? AND candidate_id = ?
+            """,
+            (scan_id, candidate_id),
+        ).fetchone()
+    if row is None:
+        return None
+    return FirmwareCandidate(
+        candidate_id=row["candidate_id"],
+        filename=row["filename"],
+        relative_path=row["relative_path"],
+        file_size=int(row["file_size"]),
+        sha256=row["sha256"],
+        detected_format=row["detected_format"],
+        discovery_reason=row["discovery_reason"],
+        selected=bool(row["selected"]),
+    )
+
+
+def mark_firmware_candidate_selected(
+    db_path: Path,
+    scan_id: str,
+    candidate_id: str,
+) -> None:
+    with get_connection(db_path) as conn:
+        conn.execute("UPDATE firmware_candidates SET selected = 0 WHERE scan_id = ?", (scan_id,))
+        conn.execute(
+            "UPDATE firmware_candidates SET selected = 1 WHERE scan_id = ? AND candidate_id = ?",
+            (scan_id, candidate_id),
+        )
 
 
 def scan_exists(db_path: Path, scan_id: str) -> bool:
@@ -237,6 +404,18 @@ def list_inventory_files(
     return items, total
 
 
+def _parse_str_list(raw: Any) -> list[str]:
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else raw
+        if isinstance(parsed, list):
+            return [str(item) for item in parsed]
+    except (json.JSONDecodeError, TypeError):
+        pass
+    return []
+
+
 def save_findings(db_path: Path, scan_id: str, findings: list[Finding]) -> None:
     """Atomically replace all findings for a scan."""
     now = utc_now_iso()
@@ -247,8 +426,9 @@ def save_findings(db_path: Path, scan_id: str, findings: list[Finding]) -> None:
                 """
                 INSERT INTO findings (
                     finding_id, scan_id, category, severity, confidence,
-                    priority, evidence, status, remediation, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    priority, priority_reason, evidence, status, remediation,
+                    remediation_checklist, verification_steps, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -258,9 +438,12 @@ def save_findings(db_path: Path, scan_id: str, findings: list[Finding]) -> None:
                         f.severity,
                         f.confidence,
                         _serialize_priority(f.priority),
+                        f.priority_reason,
                         f.evidence,
                         f.status,
                         f.remediation,
+                        json.dumps(f.remediation_checklist),
+                        json.dumps(f.verification_steps),
                         now,
                     )
                     for f in findings
@@ -298,7 +481,8 @@ def list_findings(
         rows = conn.execute(
             f"""
             SELECT finding_id, scan_id, category, severity, confidence,
-                   priority, evidence, status, remediation
+                   priority, priority_reason, evidence, status, remediation,
+                   remediation_checklist, verification_steps
             FROM findings
             WHERE {where_sql}
             ORDER BY finding_id ASC
@@ -314,9 +498,16 @@ def list_findings(
             severity=r["severity"],
             confidence=r["confidence"],
             priority=_deserialize_priority(r["priority"]),
+            priority_reason=r["priority_reason"] if "priority_reason" in r.keys() else "",
             evidence=r["evidence"],
             status=r["status"],
             remediation=r["remediation"],
+            remediation_checklist=_parse_str_list(
+                r["remediation_checklist"] if "remediation_checklist" in r.keys() else "[]"
+            ),
+            verification_steps=_parse_str_list(
+                r["verification_steps"] if "verification_steps" in r.keys() else "[]"
+            ),
         )
         for r in rows
     ]

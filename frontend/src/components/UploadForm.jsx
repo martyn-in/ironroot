@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 
-const ALLOWED_EXT = [".bin", ".img", ".gz"];
+const ALLOWED_EXT = [".img.gz", ".bin.gz", ".tar.gz", ".tgz", ".bin", ".img", ".gz", ".rar", ".zip", ".7z"];
+const ARCHIVE_EXT = [".tar.gz", ".tgz", ".rar", ".zip", ".7z"];
 
 function isAllowedFile(file) {
   if (!file || !file.name) return false;
@@ -8,7 +9,13 @@ function isAllowedFile(file) {
   return ALLOWED_EXT.some((ext) => lower.endsWith(ext));
 }
 
-export default function UploadForm({ onUpload, isSubmitting }) {
+function isArchiveFile(file) {
+  if (!file || !file.name) return false;
+  const lower = file.name.toLowerCase();
+  return ARCHIVE_EXT.some((ext) => lower.endsWith(ext));
+}
+
+export default function UploadForm({ onUpload, isSubmitting, uploadStage }) {
   const inputRef = useRef(null);
   const [selectedFile, setSelectedFile] = useState(null);
   const [deviceInfo, setDeviceInfo] = useState("");
@@ -18,7 +25,9 @@ export default function UploadForm({ onUpload, isSubmitting }) {
   function pickFile(file) {
     if (!file) return;
     if (!isAllowedFile(file)) {
-      setError("Only .bin, .img, and .gz (.img.gz/.bin.gz) firmware files are supported.");
+      setError(
+        "Supported formats: .bin, .img, .gz, .img.gz (firmware) and .rar, .zip, .7z, .tar.gz, .tgz (isolated archives)."
+      );
       setSelectedFile(null);
       return;
     }
@@ -41,7 +50,7 @@ export default function UploadForm({ onUpload, isSubmitting }) {
   async function handleSubmit(e) {
     e.preventDefault();
     if (!selectedFile) {
-      setError("Please select a .bin, .img, or .gz firmware file.");
+      setError("Please select a firmware image or supported archive file.");
       return;
     }
     setError("");
@@ -57,15 +66,15 @@ export default function UploadForm({ onUpload, isSubmitting }) {
       <div className="mb-6 flex items-start justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold tracking-tight text-slate-900">
-            Upload Firmware Image
+            Upload Firmware or Archive
           </h2>
           <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-            Static analysis only — IronRoot extracts and inspects router firmware without executing
-            or booting anything.
+            Static analysis only — upload raw firmware or vendor archives. Archives are preprocessed
+            inside the hardened Docker isolation boundary without executing any contents.
           </p>
         </div>
         <span className="hidden shrink-0 rounded-full border border-indigo-200/80 bg-indigo-50/75 px-3 py-1 text-xs font-medium text-indigo-700 sm:inline-flex">
-          .bin / .img / .gz
+          Firmware + Archives
         </span>
       </div>
 
@@ -86,7 +95,7 @@ export default function UploadForm({ onUpload, isSubmitting }) {
         <input
           ref={inputRef}
           type="file"
-          accept=".bin,.img,.gz"
+          accept=".bin,.img,.gz,.rar,.zip,.7z,.tgz,.tar.gz"
           className="hidden"
           onChange={(e) => pickFile(e.target.files?.[0])}
         />
@@ -122,17 +131,37 @@ export default function UploadForm({ onUpload, isSubmitting }) {
               </span>
             </div>
             <p className="text-xs text-slate-500 tabular-nums">
-              {(selectedFile.size / 1024).toFixed(1)} KB — click to choose a different file
+              {(selectedFile.size / 1024).toFixed(1)} KB
+              {isArchiveFile(selectedFile)
+                ? " · Archive (Docker-isolated preprocessing required)"
+                : " · Firmware image"}{" "}
+              — click to choose a different file
             </p>
           </div>
         ) : (
           <div>
             <p className="text-sm font-semibold text-slate-800">
-              Drop a router firmware file here, or click to browse
+              Drop a firmware image or compressed archive here, or click to browse
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Supports SquashFS, JFFS2, and CPIO firmware images (.bin, .img, .img.gz, .gz)
+              Firmware: .bin, .img, .gz, .img.gz · Archives (Docker-isolated): .rar (RAR4/5), .zip, .7z, .tar.gz, .tgz
             </p>
+            <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+              {[".bin", ".img", ".gz", ".img.gz", ".rar", ".zip", ".7z", ".tar.gz", ".tgz"].map(
+                (ext) => (
+                  <span
+                    key={ext}
+                    className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium ${
+                      ARCHIVE_EXT.includes(ext)
+                        ? "border-violet-200/80 bg-violet-50/75 text-violet-700"
+                        : "border-sky-200/80 bg-sky-50/75 text-sky-700"
+                    }`}
+                  >
+                    {ext}
+                  </span>
+                )
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -144,12 +173,20 @@ export default function UploadForm({ onUpload, isSubmitting }) {
         <input
           id="device-info"
           type="text"
+          maxLength={200}
           value={deviceInfo}
           onChange={(e) => setDeviceInfo(e.target.value)}
           placeholder="e.g., OpenWrt x86 squashfs-combined"
           className="glass-input mt-2 w-full px-3.5 py-2.5 text-sm"
         />
       </div>
+
+      {isSubmitting && uploadStage && (
+        <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-indigo-200/80 bg-indigo-50/75 px-3.5 py-2.5 text-sm font-medium text-indigo-800">
+          <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-indigo-500" />
+          <span>{uploadStage}</span>
+        </div>
+      )}
 
       {error && (
         <div className="mt-4 rounded-xl border border-rose-300/75 bg-rose-500/10 px-3.5 py-2.5 text-sm font-medium text-rose-700">
@@ -166,7 +203,7 @@ export default function UploadForm({ onUpload, isSubmitting }) {
           disabled={isSubmitting || !selectedFile}
           className="candy-btn px-6 py-2.5 text-sm"
         >
-          {isSubmitting ? "Uploading..." : "Start Static Scan"}
+          {isSubmitting ? uploadStage || "Uploading..." : "Start Static Scan"}
         </button>
       </div>
     </form>

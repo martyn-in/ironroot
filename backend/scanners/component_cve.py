@@ -75,7 +75,11 @@ def _normalize_component(raw: str) -> str:
     low = raw.strip().lower()
     if low in _COMPONENT_ALIASES:
         return _COMPONENT_ALIASES[low]
+    if low.startswith(("linux-image-", "linux-kernel")):
+        return "linux_kernel"
     for key, canon in _COMPONENT_ALIASES.items():
+        if key == "linux":
+            continue
         if low.startswith(f"{key}-") or low == key:
             return canon
     return low

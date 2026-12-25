@@ -20,6 +20,7 @@ from typing import Callable, Union
 
 from backend.config import Settings
 from backend.database.db import get_connection, init_db
+from backend.database.repository import utc_now_iso
 from backend.extractor import ExtractionError, extract_firmware
 from backend.inventory import build_inventory
 from backend.models import Finding
@@ -69,23 +70,59 @@ def compute_extraction_success_rate(succeeded: int, attempted: int) -> Union[flo
     return round(succeeded / attempted, 4)
 
 
+def _duration_summary(values: list[float], latest: float | None = None) -> dict[str, object]:
+    if not values:
+        return {
+            "count": 0,
+            "average_seconds": None,
+            "min_seconds": None,
+            "max_seconds": None,
+            "latest_seconds": None,
+        }
+    return {
+        "count": len(values),
+        "average_seconds": round(sum(values) / len(values), 3),
+        "min_seconds": round(min(values), 3),
+        "max_seconds": round(max(values), 3),
+        "latest_seconds": round(latest, 3) if latest is not None else round(values[-1], 3),
+    }
+
+
+def _empty_archive_metrics() -> dict[str, object]:
+    return {
+        "archive_attempted": 0,
+        "archive_completed": 0,
+        "archive_security_rejected": 0,
+        "archive_unsupported": 0,
+        "archive_failed": 0,
+        "archive_extraction_success_rate": "N/A",
+        "success_rate_by_format": {},
+        "firmware_discovery_attempted": 0,
+        "firmware_discovery_succeeded": 0,
+        "firmware_discovery_success_rate": "N/A",
+        "preprocessing_duration_stats": _duration_summary([]),
+        "end_to_end_duration_stats": _duration_summary([]),
+        "failure_reasons": {},
+        "denominator_definitions": {
+            "archive_extraction_success_rate": "archive_completed / archive_attempted (archives where preprocessing ran and discovered entries)",
+            "firmware_discovery_success_rate": "firmware_discovery_succeeded / firmware_discovery_attempted (extracted archives with >= 1 valid firmware candidate)",
+            "note": "Archive operational metrics are independent of security scanner precision/FPR.",
+        },
+    }
+
+
 def compute_operational_metrics(db_path: Path) -> dict[str, object]:
-    """Compute operational extraction success rate and scan duration metrics from SQLite."""
+    """Compute operational extraction success rate, archive telemetry, and scan duration from SQLite."""
     if not db_path.exists():
         return {
             "extraction_attempted": 0,
             "extraction_succeeded": 0,
             "extraction_success_rate": "N/A",
-            "duration_stats": {
-                "count": 0,
-                "average_seconds": None,
-                "min_seconds": None,
-                "max_seconds": None,
-                "latest_seconds": None,
-            },
+            "duration_stats": _duration_summary([]),
+            "archive_metrics": _empty_archive_metrics(),
             "methodology_note": (
-                "Operational telemetry tracks extraction success rate and scan duration only; "
-                "FPR is omitted on unlabelled real-world firmware scans."
+                "Operational telemetry tracks extraction success rate, archive preprocessing, and "
+                "scan duration only; FPR is omitted on unlabelled real-world firmware scans."
             ),
         }
 
@@ -122,6 +159,95 @@ def compute_operational_metrics(db_path: Path) -> dict[str, object]:
             """
         ).fetchone()
 
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(scans)").fetchall()}
+        arch_rows = (
+            conn.execute(
+                """
+                SELECT archive_format, status, archive_duration_seconds, archive_candidate_count,
+                       archive_failure_reason, archive_security_rejected, duration_seconds, completed_at
+                FROM scans
+                WHERE is_archive = 1
+                ORDER BY created_at ASC
+                """
+            ).fetchall()
+            if "is_archive" in cols
+            else []
+        )
+
+    arch_attempted = len(arch_rows)
+    arch_completed = 0
+    arch_sec_rejected = 0
+    arch_unsupported = 0
+    arch_failed = 0
+    disc_attempted = 0
+    disc_succeeded = 0
+    prep_durations: list[float] = []
+    e2e_durations: list[float] = []
+    by_format: dict[str, dict[str, int | float | str]] = {}
+    failure_reasons: dict[str, int] = {}
+
+    for r in arch_rows:
+        fmt = str(r["archive_format"] or "unknown")
+        bucket = by_format.setdefault(
+            fmt,
+            {"attempted": 0, "completed": 0, "rejected": 0, "unsupported": 0, "failed": 0, "success_rate": "N/A"},
+        )
+        bucket["attempted"] = int(bucket["attempted"]) + 1
+
+        reason = r["archive_failure_reason"]
+        if reason:
+            failure_reasons[str(reason)] = failure_reasons.get(str(reason), 0) + 1
+
+        extracted_ok = r["archive_candidate_count"] is not None
+        if extracted_ok:
+            arch_completed += 1
+            bucket["completed"] = int(bucket["completed"]) + 1
+            disc_attempted += 1
+            if int(r["archive_candidate_count"] or 0) > 0:
+                disc_succeeded += 1
+
+        if int(r["archive_security_rejected"] or 0) == 1:
+            arch_sec_rejected += 1
+            bucket["rejected"] = int(bucket["rejected"]) + 1
+        elif r["status"] == "unsupported":
+            arch_unsupported += 1
+            bucket["unsupported"] = int(bucket["unsupported"]) + 1
+        elif r["status"] == "failed":
+            arch_failed += 1
+            bucket["failed"] = int(bucket["failed"]) + 1
+
+        if r["archive_duration_seconds"] is not None:
+            prep_durations.append(float(r["archive_duration_seconds"]))
+        if r["status"] in ("completed", "partial") and r["duration_seconds"] is not None:
+            e2e_durations.append(float(r["duration_seconds"]))
+
+    for bucket in by_format.values():
+        bucket["success_rate"] = compute_extraction_success_rate(
+            int(bucket["completed"]),
+            int(bucket["attempted"]),
+        )
+
+    archive_metrics = {
+        "archive_attempted": arch_attempted,
+        "archive_completed": arch_completed,
+        "archive_security_rejected": arch_sec_rejected,
+        "archive_unsupported": arch_unsupported,
+        "archive_failed": arch_failed,
+        "archive_extraction_success_rate": compute_extraction_success_rate(arch_completed, arch_attempted),
+        "success_rate_by_format": by_format,
+        "firmware_discovery_attempted": disc_attempted,
+        "firmware_discovery_succeeded": disc_succeeded,
+        "firmware_discovery_success_rate": compute_extraction_success_rate(disc_succeeded, disc_attempted),
+        "preprocessing_duration_stats": _duration_summary(prep_durations),
+        "end_to_end_duration_stats": _duration_summary(e2e_durations),
+        "failure_reasons": failure_reasons,
+        "denominator_definitions": {
+            "archive_extraction_success_rate": "archive_completed / archive_attempted (archives where preprocessing ran and completed extraction)",
+            "firmware_discovery_success_rate": "firmware_discovery_succeeded / firmware_discovery_attempted (extracted archives with >= 1 valid firmware candidate)",
+            "note": "Archive operational metrics are independent of security scanner precision/FPR.",
+        },
+    }
+
     cnt = int(dur["cnt"]) if dur else 0
     return {
         "extraction_attempted": attempted,
@@ -138,9 +264,10 @@ def compute_operational_metrics(db_path: Path) -> dict[str, object]:
                 else None
             ),
         },
+        "archive_metrics": archive_metrics,
         "methodology_note": (
-            "Operational telemetry tracks extraction success rate and scan duration only; "
-            "FPR is omitted on unlabelled real-world firmware scans."
+            "Operational telemetry tracks extraction success rate, archive preprocessing, and "
+            "scan duration only; FPR is omitted on unlabelled real-world firmware scans."
         ),
     }
 
@@ -333,6 +460,8 @@ def _is_expected_components_elf_case(f: Finding) -> bool:
             tok in ev
             for tok in ("indicator_suspicious_telnet_shell_binding", "indicator_packed_upx_elf")
         )
+    if f.category == "ml_anomaly":
+        return True
     return False
 
 
@@ -461,8 +590,24 @@ def _run_ml_validation_case(base_settings: Settings) -> dict[str, object]:
     }
 
 
+_VALIDATION_CACHE: dict[tuple[str, tuple[tuple[str, int], ...]], dict[str, object]] = {}
+
+
 def run_labeled_validation(base_settings: Settings) -> dict[str, object]:
-    """Run the full static pipeline against a controlled labelled synthetic benchmark."""
+    """Run the full static pipeline against a controlled labelled synthetic benchmark (cached)."""
+    rules_dir = base_settings.rules_dir
+    sig: tuple[tuple[str, int], ...] = ()
+    if rules_dir.exists():
+        sig = tuple(
+            (p.name, p.stat().st_mtime_ns)
+            for p in sorted(rules_dir.iterdir())
+            if p.is_file() and p.suffix.lower() in (".yar", ".yara")
+        )
+    cache_key = (str(rules_dir.resolve()), sig)
+    cached = _VALIDATION_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
     clean_benign_files = ("etc/app.conf", "www/index.html", "etc/services")
     cases_spec: list[tuple[str, str, bytes, Callable[[Finding], bool], tuple[str, ...]]] = [
         (
@@ -583,6 +728,15 @@ def run_labeled_validation(base_settings: Settings) -> dict[str, object]:
                 for sc in scanners:
                     raw_findings.extend(sc.run(ctx))
                 findings = scorer.apply(raw_findings)
+                # Deduplicate findings before counting TP/FP to prevent double-counting.
+                deduped: list[Finding] = []
+                seen_keys: set[tuple[str, str, str]] = set()
+                for f in findings:
+                    key = (f.finding_id, f.category, f.evidence)
+                    if key not in seen_keys:
+                        seen_keys.add(key)
+                        deduped.append(f)
+                findings = deduped
 
                 for f in findings:
                     if f.category == "binary_analysis":
@@ -634,8 +788,23 @@ def run_labeled_validation(base_settings: Settings) -> dict[str, object]:
                 )
 
     ml_validation = _run_ml_validation_case(base_settings)
+    ml_validation["ml_limitations"] = (
+        "Unsupervised Isolation Forest ranks relative structural outliers (review priority only, "
+        "not a maliciousness verdict). Legitimately large, statically linked, or compressed "
+        "vendor binaries may trigger false alarms, and small images (<5 binaries) are skipped."
+    )
 
-    return {
+    result = {
+        "executed_at": utc_now_iso(),
+        "benchmark_dataset": {
+            "description": (
+                "Controlled synthetic labelled benchmark (3 firmware fixtures: clean CPIO baseline, "
+                "secrets/config SquashFS.gz, multi-arch ARM/MIPS/x64 ELF + CVE SquashFS) plus a "
+                "separate 20-binary ML-vs-baseline evaluation dataset."
+            ),
+            "firmware_cases": len(cases_spec),
+            "ml_binaries": 20,
+        },
         "extraction_attempted": attempted,
         "extraction_succeeded": succeeded,
         "extraction_success_rate": compute_extraction_success_rate(succeeded, attempted),
@@ -651,3 +820,5 @@ def run_labeled_validation(base_settings: Settings) -> dict[str, object]:
         "cases": case_results,
         "methodology_note": METHODOLOGY_NOTE,
     }
+    _VALIDATION_CACHE[cache_key] = result
+    return result

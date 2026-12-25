@@ -1,0 +1,749 @@
+"""Comprehensive unit, security, isolation, API, migration, and Docker-skip tests for archive support.
+
+Test categories are explicitly separated:
+  - REAL handler tests: ZIP, TAR.GZ/TGZ, 7z (py7zr), RAR4/RAR5 (rarfile + bsdtar), gzip, discovery.
+  - MOCKED Docker boundary tests: pipeline/API orchestration when DockerArchivePreprocessor is stubbed.
+  - SKIPPED live Docker tests: executed only on hosts with Docker daemon + ironroot-extractor image.
+"""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import io
+import json
+import os
+import shutil
+import stat
+import struct
+import subprocess
+import tarfile
+import zipfile
+import zlib
+from pathlib import Path
+from unittest.mock import patch
+
+import py7zr
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.archive_extractor import (
+    ArchiveFeatureUnsupportedError,
+    ArchiveFormatError,
+    ArchiveIsolationUnavailableError,
+    ArchiveSecurityError,
+    BoundedArchiveWriter,
+    DockerArchivePreprocessor,
+    RarArchiveHandler,
+    SevenZipArchiveHandler,
+    TarGzArchiveHandler,
+    ZipArchiveHandler,
+    detect_upload_signature,
+    discover_firmware_candidates,
+    preprocess_archive_in_process,
+)
+from backend.config import ArchiveLimits, Settings
+from backend.database.db import get_connection, init_db
+from backend.database.repository import get_scan
+from backend.extractor import DockerBinwalkExtractor
+from backend.main import app
+from backend.tests.test_extractor import build_squashfs_v4
+
+
+# ---------------------------------------------------------------------------
+# Controlled synthetic fixture builders
+# ---------------------------------------------------------------------------
+
+
+def _make_fw_bytes(marker: bytes = b"option enable_telnet '1'\npassword = TestPass99\n") -> bytes:
+    sqfs = build_squashfs_v4({"etc/app.conf": marker})
+    return b"\x00" * 64 + sqfs
+
+
+def _make_zip(entries: list[tuple[str, bytes, int | None, int]]) -> bytes:
+    """entries: [(name, payload, unix_mode_or_None, flag_bits)]"""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for name, data, mode, flags in entries:
+            zi = zipfile.ZipInfo(name)
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            if mode is not None:
+                zi.external_attr = (mode & 0xFFFF) << 16
+            zf.writestr(zi, data)
+    raw = bytearray(buf.getvalue())
+    # If any entry requested flag_bits (e.g. encrypted bit 0x1), patch local & CD headers directly
+    # because Python's zipfile.writestr() clears bit 0 for unencrypted payloads.
+    if any(flags for _n, _d, _m, flags in entries):
+        for sig in (b"PK\x03\x04", b"PK\x01\x02"):
+            pos = 0
+            while True:
+                idx = raw.find(sig, pos)
+                if idx == -1:
+                    break
+                flag_off = idx + (6 if sig == b"PK\x03\x04" else 8)
+                cur = struct.unpack_from("<H", raw, flag_off)[0]
+                struct.pack_into("<H", raw, flag_off, cur | 0x1)
+                pos = idx + 4
+    return bytes(raw)
+
+
+def _make_tar_gz(members: list[tuple[str, bytes, bytes, str]]) -> bytes:
+    """members: [(name, data, type_bytes, linkname)]"""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        for name, data, ttype, linkname in members:
+            ti = tarfile.TarInfo(name=name)
+            ti.type = ttype
+            if ttype == tarfile.DIRTYPE:
+                ti.mode = 0o755
+                tf.addfile(ti)
+            elif ttype in (tarfile.SYMTYPE, tarfile.LNKTYPE):
+                ti.linkname = linkname
+                ti.size = 0
+                tf.addfile(ti)
+            elif ttype in (tarfile.FIFOTYPE, tarfile.CHRTYPE, tarfile.BLKTYPE):
+                ti.size = 0
+                tf.addfile(ti)
+            else:
+                ti.size = len(data)
+                ti.mode = 0o755
+                tf.addfile(ti, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def _make_7z(files: dict[str, bytes], *, password: str | None = None) -> bytes:
+    buf = io.BytesIO()
+    with py7zr.SevenZipFile(buf, mode="w", password=password) as archive:
+        for rel, data in files.items():
+            archive.writestr(data, rel)
+    return buf.getvalue()
+
+
+def _make_rar4_stored(filename: str, payload: bytes, *, flags: int = 0) -> bytes:
+    """Construct a valid store-mode RAR4 archive (RAR 2.9 header layout) with real CRCs."""
+    marker = b"Rar!\x1a\x07\x00"
+    main_body = struct.pack("<BHHHI", 0x73, 0x0000, 13, 0, 0)  # type, flags, size, reserved1, reserved2
+    main_crc = zlib.crc32(main_body) & 0xFFFF
+    main_hdr = struct.pack("<H", main_crc) + main_body
+
+    name_bytes = filename.encode("utf-8")
+    file_crc = zlib.crc32(payload) & 0xFFFFFFFF
+    file_flags = 0x8000 | flags  # LONG_BLOCK flag for ADD_SIZE
+    head_size = 7 + 25 + len(name_bytes)
+    # Build exact RAR4 FILE_HEAD bytes explicitly to avoid field-width mistakes.
+    file_body_exact = (
+        struct.pack("<BHH", 0x74, file_flags, head_size)
+        + struct.pack("<II", len(payload), len(payload))
+        + struct.pack("<B", 2)             # HOST_OS
+        + struct.pack("<I", file_crc)      # FILE_CRC
+        + struct.pack("<I", 0)             # FTIME
+        + struct.pack("<B", 29)            # UNP_VER
+        + struct.pack("<B", 0x30)          # METHOD = store
+        + struct.pack("<H", len(name_bytes))
+        + struct.pack("<I", 0o100644)      # ATTR
+        + name_bytes
+    )
+    assert len(file_body_exact) + 2 == head_size
+    f_crc = zlib.crc32(file_body_exact) & 0xFFFF
+    file_hdr = struct.pack("<H", f_crc) + file_body_exact
+
+    end_body = struct.pack("<BHH", 0x7B, 0x4000, 7)
+    end_crc = zlib.crc32(end_body) & 0xFFFF
+    end_hdr = struct.pack("<H", end_crc) + end_body
+    return marker + main_hdr + file_hdr + payload + end_hdr
+
+
+def _encode_vint(val: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte = val & 0x7F
+        val >>= 7
+        if val:
+            out.append(byte | 0x80)
+        else:
+            out.append(byte)
+            return bytes(out)
+
+
+def _rar5_block(hdr_type: int, hdr_flags: int, body: bytes, extra_data: bytes = b"") -> bytes:
+    """Encode a RAR5 header block with CRC32."""
+    hdr_payload = _encode_vint(hdr_type) + _encode_vint(hdr_flags) + body
+    hdr_size = _encode_vint(len(hdr_payload))
+    crc = zlib.crc32(hdr_size + hdr_payload) & 0xFFFFFFFF
+    return struct.pack("<I", crc) + hdr_size + hdr_payload + extra_data
+
+
+def _make_rar5_stored(filename: str, payload: bytes, *, file_flags: int = 0x04, main_flags: int = 0) -> bytes:
+    """Construct a valid store-mode RAR5 archive with real CRC32 checksums."""
+    sig = b"Rar!\x1a\x07\x01\x00"
+    main_blk = _rar5_block(1, 0, _encode_vint(main_flags))
+
+    name_bytes = filename.encode("utf-8")
+    data_crc = zlib.crc32(payload) & 0xFFFFFFFF
+    # FILE header (type=2, flags=0x02 means data area present)
+    file_body = (
+        _encode_vint(len(payload))      # data size (part of flags=0x02)
+        + _encode_vint(file_flags)      # file flags (0x04 = CRC32 present)
+        + _encode_vint(len(payload))    # unpacked size
+        + _encode_vint(0o100644)        # attributes
+        + struct.pack("<I", data_crc)   # data CRC32
+        + _encode_vint(0)               # compression info (0 = store)
+        + _encode_vint(1)               # host OS (1 = Unix)
+        + _encode_vint(len(name_bytes))
+        + name_bytes
+    )
+    file_blk = _rar5_block(2, 0x02, file_body, extra_data=payload)
+    end_blk = _rar5_block(5, 0, _encode_vint(0))
+    return sig + main_blk + file_blk + end_blk
+
+
+def _default_limits(**overrides) -> ArchiveLimits:
+    base = ArchiveLimits(
+        max_archive_size_bytes=50 * 1024 * 1024,
+        max_extracted_bytes=50 * 1024 * 1024,
+        max_single_file_size_bytes=20 * 1024 * 1024,
+        max_archive_files=500,
+        max_archive_depth=10,
+        max_nested_archive_depth=1,
+        max_compression_ratio=200.0,
+        archive_timeout_seconds=30,
+        allow_nested_archives=False,
+    )
+    for k, v in overrides.items():
+        base = ArchiveLimits(**{**base.__dict__, k: v})
+    return base
+
+
+# ---------------------------------------------------------------------------
+# 1. REAL Format Compatibility Tests (no Docker mocking)
+# ---------------------------------------------------------------------------
+
+
+def test_real_format_detection_all_types(tmp_path: Path) -> None:
+    fw = _make_fw_bytes()
+    cases = [
+        ("router.bin", fw, "raw_firmware", False),
+        ("router.img", fw, "raw_firmware", False),
+        ("router.img.gz", gzip.compress(fw), "gzip_firmware", False),
+        ("router.gz", gzip.compress(fw), "gzip_firmware", False),
+        ("router.zip", _make_zip([("fw.bin", fw, None, 0)]), "zip", True),
+        ("router.tar.gz", _make_tar_gz([("fw.bin", fw, tarfile.REGTYPE, "")]), "tar_gz", True),
+        ("router.tgz", _make_tar_gz([("fw.bin", fw, tarfile.REGTYPE, "")]), "tar_gz", True),
+        ("router.7z", _make_7z({"fw.bin": fw}), "7z", True),
+        ("router_v4.rar", _make_rar4_stored("fw.bin", fw), "rar4", True),
+        ("router_v5.rar", _make_rar5_stored("fw.bin", fw), "rar5", True),
+        # Disguised archive with .bin extension must still trigger archive preprocessing
+        ("disguised.bin", _make_zip([("fw.bin", fw, None, 0)]), "zip", True),
+    ]
+    for name, payload, expected_fmt, expected_archive in cases:
+        p = tmp_path / name
+        p.write_bytes(payload)
+        sig = detect_upload_signature(p, name)
+        assert sig.detected_format == expected_fmt, name
+        assert sig.is_archive is expected_archive, name
+        assert sig.requires_docker_archive_preprocessing is expected_archive, name
+
+
+def test_real_raw_firmware_without_offset0_magic_accepted(tmp_path: Path) -> None:
+    p = tmp_path / "opaque_vendor.bin"
+    p.write_bytes(b"\xAA\x55\x11\x22" + b"\x00" * 200)
+    sig = detect_upload_signature(p, p.name)
+    assert sig.detected_format == "raw_firmware"
+    assert sig.is_archive is False
+
+
+def test_real_zip_nested_docs_and_non_exec_perms(tmp_path: Path) -> None:
+    fw = _make_fw_bytes()
+    zpath = tmp_path / "vendor_release.zip"
+    zpath.write_bytes(
+        _make_zip(
+            [
+                ("release/v1.0/firmware/router.bin", fw, 0o100755, 0),
+                ("release/v1.0/README.txt", b"Install guide text\n", 0o100644, 0),
+                ("release/v1.0/screenshot.png", b"\x89PNG\r\n\x1a\nfake", 0o100644, 0),
+                ("release/v1.0/setup.sh", b"#!/bin/sh\necho bad\n", 0o100755, 0),
+                ("release/v1.0/notes.bin", b"Just plain ASCII documentation stored as .bin!\n" * 10, 0o100644, 0),
+            ]
+        )
+    )
+    res = preprocess_archive_in_process(zpath, tmp_path / "out", _default_limits())
+    assert res.archive_format == "zip"
+    assert len(res.candidates) == 1
+    assert res.candidates[0].relative_path == "release/v1.0/firmware/router.bin"
+    # Verify extracted file permissions stripped execute bits (0o644).
+    for f in (res.files_dir).rglob("*"):
+        if f.is_file():
+            assert (os.stat(f).st_mode & 0o111) == 0
+
+
+def test_real_tar_gz_and_tgz_with_gzip_firmware_candidate(tmp_path: Path) -> None:
+    fw_gz = gzip.compress(_make_fw_bytes())
+    for ext in (".tar.gz", ".tgz"):
+        arch = tmp_path / f"bundle{ext}"
+        arch.write_bytes(
+            _make_tar_gz(
+                [
+                    ("pkg/fw/", b"", tarfile.DIRTYPE, ""),
+                    ("pkg/fw/openwrt.img.gz", fw_gz, tarfile.REGTYPE, ""),
+                    ("pkg/LICENSE.txt", b"GPL", tarfile.REGTYPE, ""),
+                ]
+            )
+        )
+        res = preprocess_archive_in_process(arch, tmp_path / f"out_{ext.strip('.')}", _default_limits())
+        assert res.archive_format == "tar_gz"
+        assert len(res.candidates) == 1
+        assert res.candidates[0].detected_format.startswith("gzip+")
+
+
+def test_real_7z_valid_extraction(tmp_path: Path) -> None:
+    fw = _make_fw_bytes()
+    arch = tmp_path / "router.7z"
+    arch.write_bytes(_make_7z({"nested/router.img": fw, "docs/guide.txt": b"Manual"}))
+    res = preprocess_archive_in_process(arch, tmp_path / "out7z", _default_limits())
+    assert res.archive_format == "7z"
+    assert len(res.candidates) == 1
+    assert res.candidates[0].filename == "router.img"
+
+
+def test_real_rar4_and_rar5_extraction(tmp_path: Path) -> None:
+    if not RarArchiveHandler().is_backend_available():
+        pytest.skip("No RAR extraction CLI backend (bsdtar/unar/unrar) installed.")
+    fw = _make_fw_bytes()
+    for label, raw_bytes in (
+        ("rar4", _make_rar4_stored("router_v4.bin", fw)),
+        ("rar5", _make_rar5_stored("router_v5.bin", fw)),
+    ):
+        arch = tmp_path / f"test_{label}.rar"
+        arch.write_bytes(raw_bytes)
+        sig = detect_upload_signature(arch, arch.name)
+        assert sig.detected_format == label
+        res = preprocess_archive_in_process(arch, tmp_path / f"out_{label}", _default_limits())
+        assert res.archive_format == label
+        assert len(res.candidates) == 1
+        assert res.candidates[0].filename == f"router_{label.replace('rar', 'v')}.bin"
+
+
+def test_real_multiple_and_zero_candidates_discovery(tmp_path: Path) -> None:
+    fw1 = _make_fw_bytes(b"option enable_telnet '1'\n")
+    fw2 = _make_fw_bytes(b"debug = 1\n")
+    multi_zip = tmp_path / "multi.zip"
+    multi_zip.write_bytes(_make_zip([("a/fw_a.bin", fw1, None, 0), ("b/fw_b.img", fw2, None, 0)]))
+    res = preprocess_archive_in_process(multi_zip, tmp_path / "out_multi", _default_limits())
+    assert len(res.candidates) == 2
+
+    empty_fw_zip = tmp_path / "docs_only.zip"
+    empty_fw_zip.write_bytes(_make_zip([("README.txt", b"hello", None, 0), ("manual.pdf", b"%PDF-1.4", None, 0)]))
+    res2 = preprocess_archive_in_process(empty_fw_zip, tmp_path / "out_docs", _default_limits())
+    assert len(res2.candidates) == 0
+
+
+# ---------------------------------------------------------------------------
+# 2. REAL Security & Rejection Tests
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "bad_name,expected_reason",
+    [
+        ("../evil.bin", "path_traversal"),
+        ("a/../../evil.bin", "path_traversal"),
+        ("/etc/evil.bin", "absolute_path"),
+        ("C:\\windows\\evil.bin", "absolute_path"),
+    ],
+)
+def test_security_zip_path_traversal_and_absolute(tmp_path: Path, bad_name: str, expected_reason: str) -> None:
+    p = tmp_path / "evil.zip"
+    p.write_bytes(_make_zip([(bad_name, b"x", None, 0)]))
+    with pytest.raises(ArchiveSecurityError) as exc:
+        preprocess_archive_in_process(p, tmp_path / "out", _default_limits())
+    assert exc.value.failure_reason == expected_reason
+    assert not (tmp_path / "out" / "files").exists()
+
+
+def test_security_symlinks_hardlinks_and_special_files(tmp_path: Path) -> None:
+    # ZIP symlink
+    z_sym = tmp_path / "sym.zip"
+    z_sym.write_bytes(_make_zip([("link", b"/etc/passwd", stat.S_IFLNK | 0o777, 0)]))
+    with pytest.raises(ArchiveSecurityError, match="symbolic link"):
+        preprocess_archive_in_process(z_sym, tmp_path / "o1", _default_limits())
+
+    # ZIP FIFO special file
+    z_fifo = tmp_path / "fifo.zip"
+    z_fifo.write_bytes(_make_zip([("pipe", b"", stat.S_IFIFO | 0o644, 0)]))
+    with pytest.raises(ArchiveSecurityError, match="special file"):
+        preprocess_archive_in_process(z_fifo, tmp_path / "o2", _default_limits())
+
+    # TAR.GZ symlink, hardlink, FIFO, char device
+    for label, ttype, link, reason in (
+        ("sym", tarfile.SYMTYPE, "/etc/passwd", "symlink_rejected"),
+        ("lnk", tarfile.LNKTYPE, "target", "hardlink_rejected"),
+        ("fifo", tarfile.FIFOTYPE, "", "special_file_rejected"),
+        ("chr", tarfile.CHRTYPE, "", "special_file_rejected"),
+    ):
+        tpath = tmp_path / f"{label}.tar.gz"
+        tpath.write_bytes(_make_tar_gz([(f"bad_{label}", b"", ttype, link)]))
+        with pytest.raises(ArchiveSecurityError) as exc:
+            preprocess_archive_in_process(tpath, tmp_path / f"ot_{label}", _default_limits())
+        assert exc.value.failure_reason == reason
+
+
+def test_security_duplicates_and_collisions(tmp_path: Path) -> None:
+    # Duplicate entry in ZIP
+    z_dup = tmp_path / "dup.zip"
+    z_dup.write_bytes(_make_zip([("fw.bin", b"a", None, 0), ("fw.bin", b"b", None, 0)]))
+    with pytest.raises(ArchiveSecurityError) as exc:
+        preprocess_archive_in_process(z_dup, tmp_path / "od1", _default_limits())
+    assert exc.value.failure_reason == "duplicate_entry"
+
+    # Case-insensitive collision
+    z_case = tmp_path / "case.zip"
+    z_case.write_bytes(_make_zip([("FW.bin", b"a", None, 0), ("fw.bin", b"b", None, 0)]))
+    with pytest.raises(ArchiveSecurityError) as exc:
+        preprocess_archive_in_process(z_case, tmp_path / "od2", _default_limits())
+    assert exc.value.failure_reason == "conflicting_filename"
+
+    # File vs directory collision
+    t_col = tmp_path / "col.tar.gz"
+    t_col.write_bytes(
+        _make_tar_gz([("sub", b"hello", tarfile.REGTYPE, ""), ("sub/file.bin", b"x", tarfile.REGTYPE, "")])
+    )
+    with pytest.raises(ArchiveSecurityError) as exc:
+        preprocess_archive_in_process(t_col, tmp_path / "od3", _default_limits())
+    assert exc.value.failure_reason == "conflicting_filename"
+
+
+def test_security_resource_limits_and_bomb_checks(tmp_path: Path) -> None:
+    # Excessive extracted size
+    z = tmp_path / "big.zip"
+    z.write_bytes(_make_zip([("a.bin", b"A" * 2048, None, 0), ("b.bin", b"B" * 2048, None, 0)]))
+    with pytest.raises(ArchiveSecurityError) as exc:
+        preprocess_archive_in_process(z, tmp_path / "o1", _default_limits(max_extracted_bytes=3000))
+    assert exc.value.failure_reason == "extracted_size_exceeded"
+
+    # Excessive single file size
+    with pytest.raises(ArchiveSecurityError) as exc:
+        preprocess_archive_in_process(z, tmp_path / "o2", _default_limits(max_single_file_size_bytes=1024))
+    assert exc.value.failure_reason == "single_file_size_exceeded"
+
+    # Excessive file count
+    with pytest.raises(ArchiveSecurityError) as exc:
+        preprocess_archive_in_process(z, tmp_path / "o3", _default_limits(max_archive_files=1))
+    assert exc.value.failure_reason == "file_count_limit_exceeded"
+
+    # Excessive directory depth
+    z_deep = tmp_path / "deep.zip"
+    z_deep.write_bytes(_make_zip([("a/b/c/d/fw.bin", b"x", None, 0)]))
+    with pytest.raises(ArchiveSecurityError) as exc:
+        preprocess_archive_in_process(z_deep, tmp_path / "o4", _default_limits(max_archive_depth=3))
+    assert exc.value.failure_reason == "depth_limit_exceeded"
+
+    # Excessive compression ratio (zero-filled bomb)
+    z_bomb = tmp_path / "bomb.zip"
+    z_bomb.write_bytes(_make_zip([("zeros.bin", b"\x00" * (2 * 1024 * 1024), None, 0)]))
+    with pytest.raises(ArchiveSecurityError) as exc:
+        preprocess_archive_in_process(z_bomb, tmp_path / "o5", _default_limits(max_compression_ratio=20.0))
+    assert exc.value.failure_reason == "compression_ratio_exceeded"
+
+
+def test_security_nested_archive_rejected(tmp_path: Path) -> None:
+    inner = _make_zip([("fw.bin", _make_fw_bytes(), None, 0)])
+    outer = tmp_path / "outer.zip"
+    outer.write_bytes(_make_zip([("hidden.dat", inner, None, 0)]))
+    with pytest.raises(ArchiveSecurityError) as exc:
+        preprocess_archive_in_process(outer, tmp_path / "onest", _default_limits(allow_nested_archives=False))
+    assert exc.value.failure_reason == "nested_archive_rejected"
+
+
+def test_security_encrypted_multipart_corrupted_empty_misleading(tmp_path: Path) -> None:
+    # Encrypted ZIP flag
+    z_enc = tmp_path / "enc.zip"
+    z_enc.write_bytes(_make_zip([("secret.bin", b"abc", None, 0x1)]))
+    with pytest.raises(ArchiveFeatureUnsupportedError) as exc:
+        preprocess_archive_in_process(z_enc, tmp_path / "oe1", _default_limits())
+    assert exc.value.failure_reason == "encrypted_archive"
+
+    # Encrypted 7z
+    s7_enc = tmp_path / "enc.7z"
+    s7_enc.write_bytes(_make_7z({"secret.bin": b"abc"}, password="secret"))
+    with pytest.raises(ArchiveFeatureUnsupportedError) as exc:
+        preprocess_archive_in_process(s7_enc, tmp_path / "oe2", _default_limits())
+    assert exc.value.failure_reason == "encrypted_archive"
+
+    # Multipart names
+    for name in ("fw.part2.rar", "fw.7z.001", "fw.z01"):
+        mp = tmp_path / name
+        mp.write_bytes(b"data")
+        with pytest.raises(ArchiveFeatureUnsupportedError) as exc:
+            detect_upload_signature(mp, name)
+        assert exc.value.failure_reason == "multipart_archive"
+
+    # Spanned ZIP magic
+    z_span = tmp_path / "span.zip"
+    z_span.write_bytes(b"PK\x07\x08" + b"\x00" * 32)
+    with pytest.raises(ArchiveFeatureUnsupportedError) as exc:
+        detect_upload_signature(z_span, "span.zip")
+    assert exc.value.failure_reason == "multipart_archive"
+
+    # Empty ZIP
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w"):
+        pass
+    z_empty = tmp_path / "empty.zip"
+    z_empty.write_bytes(buf.getvalue())
+    with pytest.raises(ArchiveFormatError) as exc:
+        preprocess_archive_in_process(z_empty, tmp_path / "oe3", _default_limits())
+    assert exc.value.failure_reason == "empty_archive"
+
+    # Corrupted ZIP
+    z_bad = tmp_path / "corrupt.zip"
+    z_bad.write_bytes(b"PK\x03\x04\x14\x00corruptedgarbage")
+    with pytest.raises(ArchiveFormatError) as exc:
+        preprocess_archive_in_process(z_bad, tmp_path / "oe4", _default_limits())
+    assert exc.value.failure_reason == "corrupted_archive"
+
+    # Misleading extension (PNG renamed to .zip)
+    fake_zip = tmp_path / "fake.zip"
+    fake_zip.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+    with pytest.raises(ArchiveFormatError) as exc:
+        detect_upload_signature(fake_zip, "fake.zip")
+    assert exc.value.failure_reason == "malformed_header"
+
+    # Gzip non-tar renamed to .tar.gz
+    fake_tgz = tmp_path / "fake.tar.gz"
+    fake_tgz.write_bytes(gzip.compress(b"plain non-tar firmware bytes" * 10))
+    with pytest.raises(ArchiveFormatError) as exc:
+        detect_upload_signature(fake_tgz, "fake.tar.gz")
+    assert exc.value.failure_reason == "malformed_header"
+
+
+# ---------------------------------------------------------------------------
+# 3. Isolation & Fail-Closed Tests
+# ---------------------------------------------------------------------------
+
+
+def test_isolation_docker_command_flags_and_fail_closed(tmp_path: Path, monkeypatch) -> None:
+    arch = tmp_path / "fw.zip"
+    arch.write_bytes(_make_zip([("fw.bin", _make_fw_bytes(), None, 0)]))
+    out = tmp_path / "out"
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "db.sqlite",
+        uploads_dir=tmp_path / "data" / "uploads",
+        extracted_dir=tmp_path / "data" / "extracted",
+        extractor_mode="docker",
+        allow_unisolated_fallback=True,  # MUST STILL fail closed for archives!
+    )
+
+    cmd = DockerArchivePreprocessor.build_docker_command(arch, out, settings)
+    assert cmd[0] == "docker"
+    assert "--network=none" in cmd
+    assert "--cap-drop=ALL" in cmd
+    assert "--security-opt=no-new-privileges:true" in cmd
+    assert "--read-only" in cmd
+    assert any(c.startswith("--memory=") for c in cmd)
+    assert any(c.startswith("--cpus=") for c in cmd)
+    assert any(c.startswith("--pids-limit=") for c in cmd)
+    assert any(c.endswith(":/input:ro") for c in cmd)
+    assert "/usr/local/bin/preprocess_archive.sh" in cmd
+
+    # Even with IRONROOT_ALLOW_UNISOLATED_FALLBACK=1, archive preprocessing refuses host fallback.
+    monkeypatch.setattr(DockerBinwalkExtractor, "is_available", staticmethod(lambda _img: False))
+    with pytest.raises(ArchiveIsolationUnavailableError) as exc:
+        DockerArchivePreprocessor().preprocess(arch, out, settings, detected_format="zip")
+    assert exc.value.failure_reason == "docker_isolation_unavailable"
+
+
+def test_isolation_timeout_cleans_output_dir(tmp_path: Path, monkeypatch) -> None:
+    arch = tmp_path / "fw.zip"
+    arch.write_bytes(_make_zip([("fw.bin", _make_fw_bytes(), None, 0)]))
+    out = tmp_path / "stage_timeout"
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "db.sqlite",
+        uploads_dir=tmp_path / "data" / "uploads",
+        extracted_dir=tmp_path / "data" / "extracted",
+        archive_limits=_default_limits(archive_timeout_seconds=1),
+    )
+    monkeypatch.setattr(DockerBinwalkExtractor, "is_available", staticmethod(lambda _img: True))
+
+    def _timeout(*_a, **_kw):
+        raise subprocess.TimeoutExpired(cmd="docker", timeout=1)
+
+    with patch("backend.archive_extractor.subprocess.run", side_effect=_timeout):
+        with pytest.raises(ArchiveSecurityError) as exc:
+            DockerArchivePreprocessor().preprocess(arch, out, settings, detected_format="zip")
+    assert exc.value.failure_reason == "extraction_timeout"
+    assert not out.exists()
+
+
+def test_isolation_missing_rar_backend_fails_closed(tmp_path: Path, monkeypatch) -> None:
+    arch = tmp_path / "fw.rar"
+    arch.write_bytes(_make_rar5_stored("fw.bin", _make_fw_bytes()))
+    monkeypatch.setattr("backend.archive_extractor._configure_rarfile_backend", lambda: None)
+    with pytest.raises(ArchiveIsolationUnavailableError) as exc:
+        RarArchiveHandler().inspect_entries(arch, _default_limits())
+    assert exc.value.failure_reason == "archive_backend_unavailable"
+
+
+# ---------------------------------------------------------------------------
+# 4. MOCKED-Docker API Integration Tests (candidate selection, validation, migration)
+# ---------------------------------------------------------------------------
+
+
+def test_mocked_docker_api_multi_candidate_selection_and_validation(tmp_path: Path, monkeypatch) -> None:
+    """Mocks ONLY DockerArchivePreprocessor to test end-to-end API, DB, selection, and validation."""
+    monkeypatch.setenv("IRONROOT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("IRONROOT_EXTRACTOR_MODE", "python_static")
+    monkeypatch.setenv("IRONROOT_ALLOW_UNISOLATED_FALLBACK", "1")
+
+    fw1 = _make_fw_bytes(b"option enable_telnet '1'\npassword = AlphaPass123\n")
+    fw2 = _make_fw_bytes(b"debug = 1\n")
+    zbytes = _make_zip([("alpha/fw1.bin", fw1, None, 0), ("beta/fw2.img", fw2, None, 0)])
+    expected_arch_sha = hashlib.sha256(zbytes).hexdigest()
+
+    def _fake_docker_preprocess(self, archive_path, output_dir, settings, *, detected_format=None):
+        return preprocess_archive_in_process(
+            archive_path,
+            output_dir,
+            settings.archive_limits,
+            detected_format=detected_format,
+            isolation_mode="docker_isolated",
+        )
+
+    monkeypatch.setattr(DockerArchivePreprocessor, "preprocess", _fake_docker_preprocess)
+
+    with TestClient(app) as client:
+        resp = client.post(
+            "/api/scans",
+            files={"file": ("vendor_bundle.zip", zbytes, "application/zip")},
+        )
+        assert resp.status_code == 202
+        scan_id = resp.json()["scan_id"]
+        st = client.get(f"/api/scans/{scan_id}").json()
+        assert st["status"] == "awaiting_firmware_selection"
+        assert st["is_archive"] is True
+        assert st["sha256"] == expected_arch_sha
+        assert len(st["firmware_candidates"]) == 2
+        assert st["archive_metadata"]["detected_format"] == "zip"
+        assert st["archive_metadata"]["isolation_mode"] == "docker_isolated"
+
+        # Unsafe candidate selection must fail
+        assert client.post(f"/api/scans/{scan_id}/select-firmware", json={"candidate_id": "../etc/passwd"}).status_code == 400
+        assert client.post(f"/api/scans/{scan_id}/select-firmware", json={"candidate_id": "f" * 24}).status_code == 404
+
+        chosen = st["firmware_candidates"][0]
+        sel_resp = client.post(
+            f"/api/scans/{scan_id}/select-firmware",
+            json={"candidate_id": chosen["candidate_id"]},
+        )
+        assert sel_resp.status_code == 202
+
+        done = client.get(f"/api/scans/{scan_id}").json()
+        assert done["status"] == "completed", done.get("error_message")
+        # Original archive SHA-256 is preserved separately from firmware SHA-256.
+        assert done["sha256"] == expected_arch_sha
+        assert done["firmware_metadata"]["sha256"] == chosen["sha256"]
+        assert done["firmware_metadata"]["relative_archive_path"] == chosen["relative_path"]
+        assert sum(done["severity_summary"].values()) > 0
+
+        # Validation endpoint exposes separate archive operational telemetry.
+        val = client.get("/api/validation").json()
+        am = val["operational"]["archive_metrics"]
+        assert am["archive_attempted"] == 1
+        assert am["archive_completed"] == 1
+        assert am["archive_extraction_success_rate"] == 1.0
+        assert am["firmware_discovery_success_rate"] == 1.0
+        assert am["success_rate_by_format"]["zip"]["completed"] == 1
+
+
+def test_mocked_docker_api_security_rejection_metrics(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("IRONROOT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("IRONROOT_EXTRACTOR_MODE", "python_static")
+
+    evil_zip = _make_zip([("../escape.bin", _make_fw_bytes(), None, 0)])
+
+    def _fake_docker_preprocess(self, archive_path, output_dir, settings, *, detected_format=None):
+        return preprocess_archive_in_process(
+            archive_path,
+            output_dir,
+            settings.archive_limits,
+            detected_format=detected_format,
+            isolation_mode="docker_isolated",
+        )
+
+    monkeypatch.setattr(DockerArchivePreprocessor, "preprocess", _fake_docker_preprocess)
+
+    with TestClient(app) as client:
+        resp = client.post("/api/scans", files={"file": ("evil.zip", evil_zip, "application/zip")})
+        assert resp.status_code == 202
+        st = client.get(f"/api/scans/{resp.json()['scan_id']}").json()
+        assert st["status"] == "failed"
+        assert st["archive_metadata"]["security_rejected"] is True
+        assert st["archive_metadata"]["failure_reason"] == "path_traversal"
+
+        am = client.get("/api/validation").json()["operational"]["archive_metrics"]
+        assert am["archive_security_rejected"] == 1
+        assert am["failure_reasons"]["path_traversal"] == 1
+
+
+def test_legacy_db_migration_to_archive_schema(tmp_path: Path) -> None:
+    db_path = tmp_path / "legacy.db"
+    with get_connection(db_path) as conn:
+        conn.execute(
+            """
+            CREATE TABLE scans (
+                scan_id TEXT PRIMARY KEY,
+                filename TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                file_size INTEGER NOT NULL,
+                device_info TEXT,
+                status TEXT NOT NULL CHECK (status IN ('queued','extracting','inventorying','scanning','completed','failed')),
+                progress INTEGER NOT NULL DEFAULT 0,
+                stage_message TEXT NOT NULL DEFAULT 'Queued',
+                extractor_engine TEXT,
+                extraction_attempted INTEGER NOT NULL DEFAULT 0,
+                extraction_succeeded INTEGER NOT NULL DEFAULT 0,
+                extracted_files_count INTEGER NOT NULL DEFAULT 0,
+                error_message TEXT,
+                started_at TEXT,
+                completed_at TEXT,
+                duration_seconds REAL,
+                created_at TEXT NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO scans (scan_id, filename, sha256, file_size, status, progress, created_at)
+            VALUES ('old1', 'old.bin', 'abc', 100, 'completed', 100, '2026-01-01T00:00:00+00:00')
+            """
+        )
+    init_db(db_path)
+    rec = get_scan(db_path, "old1")
+    assert rec is not None
+    assert rec.filename == "old.bin"
+    assert rec.is_archive is False
+    assert rec.firmware_candidates == []
+
+
+# ---------------------------------------------------------------------------
+# 5. Live Docker Integration Test (skipped when Docker is absent)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(
+    not DockerBinwalkExtractor.is_available("ironroot-extractor:latest"),
+    reason="Docker daemon or ironroot-extractor:latest image not available on this host",
+)
+def test_live_docker_archive_preprocessing_integration(tmp_path: Path) -> None:
+    zpath = tmp_path / "live.zip"
+    zpath.write_bytes(_make_zip([("fw/router.bin", _make_fw_bytes(), None, 0)]))
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "db.sqlite",
+        uploads_dir=tmp_path / "data" / "uploads",
+        extracted_dir=tmp_path / "data" / "extracted",
+    )
+    res = DockerArchivePreprocessor().preprocess(zpath, tmp_path / "stage", settings, detected_format="zip")
+    assert res.isolation_mode == "docker_isolated"
+    assert len(res.candidates) == 1

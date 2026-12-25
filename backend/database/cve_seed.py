@@ -53,7 +53,7 @@ SEED_CVE_RECORDS: tuple[tuple[str, str, str, str, str, str], ...] = (
     ("CVE-2022-30295", "uclibc", "<1.0.41", "high", "NVD", "DNS response parsing flaw permits cache poisoning."),
     # Linux kernel
     ("CVE-2016-5195", "linux_kernel", ">=2.6.22,<4.8.3", "high", "NVD", "Dirty COW copy-on-write local privilege escalation."),
-    ("CVE-2021-4034", "linux_kernel", "<5.15.0", "unknown", "CVE List", "Placeholder unscored record reserved for vendor kernel backport verification."),
+    ("CVE-2024-50000", "linux_kernel", "<5.15.0", "unknown", "CVE List", "Kernel subsystem vulnerability record awaiting finalized NVD CVSS scoring and vendor backport verification."),
     ("CVE-2022-0847", "linux_kernel", ">=5.8.0,<5.16.11", "high", "NVD", "Dirty Pipe arbitrary file overwrite vulnerability."),
     # Other common embedded components
     ("CVE-2023-38408", "openssh", "<9.3p2", "critical", "NVD", "Remote code execution via forwarded ssh-agent PKCS#11 provider."),

@@ -1,50 +1,113 @@
 # IronRoot
 
-Static firmware security analysis platform for router images (`.bin` / `.img`).
-Static analysis only — extracted firmware files are never executed or booted.
+Static firmware security analysis platform for router images and compressed vendor firmware archives.
+Static analysis only — uploaded archives and extracted firmware files are never executed or booted.
 
-## Current Status
-- **Stages 1–8 implemented and locally tested** (except Docker container build/run and optional `syft` CLI, which are not installed on this host):
-  1. Upload (`.bin`, `.img`, `.gz`/`.img.gz`), SHA-256 hashing, SQLite scan tracking, and file inventory classification.
-  2. Extraction: configured **fail-closed Docker-isolated default** (`IRONROOT_EXTRACTOR_MODE=docker`, image build/run not executed on this Dockerless host) vs explicit **unisolated development mode** (`IRONROOT_ALLOW_UNISOLATED_FALLBACK=1`, tested locally with pure-Python SquashFS v3/v4, JFFS2 LE/BE, CPIO, and gzip extraction).
-  3. Concurrent security scanning via Python threads with per-module exception handling (shared-process threads do not provide OS-level memory/process isolation):
-     - Secrets, weak crypto, and insecure configuration scanning (masked values, placeholder filtering).
-     - Component inventory (optional `syft` implemented but untested locally; package metadata + binary version strings tested) and pre-seeded local SQLite CVE matching (NVD & CVE List, explicit `unknown` severity).
-     - PyELFTools ELF analysis (ARM, MIPS, x64 tested; missing protections, insecure C functions, and startup script debug/shell service indicators — static config only, runtime state unverified) and custom YARA indicator rules.
-     - Unsupervised Isolation Forest ML triage (review priority only, never a maliciousness verdict).
-  4. Separate `severity`, `confidence`, and `priority` risk scoring with plain-language remediation and `P1` → `P4` sorting.
-  5. Light glassmorphism React dashboard (upload, progress, isolation mode indicator, explicit `completed`/`partial`/`failed`/`unsupported` states, filterable findings, detail panel).
-  6. Validation module (`GET /api/validation`): extraction success rate, true-positive count, precision `TP/(TP+FP)` (`"N/A"` when zero positives), controlled-benchmark FPR `FP/(FP+TN)` over explicitly labelled benign units (omitted on unlabelled operational scans), scan duration, and same-dataset/same-budget ML-vs-baseline triage comparison.
+## Supported Python & Environment
+* **Python**: `>=3.11` (declared in [`pyproject.toml`](pyproject.toml)).
+  * `compression.zstd` is built into Python 3.14+; `zstandard>=0.23.0` is automatically installed via environment marker on Python `<3.14` (and explicitly included in `requirements.txt` for Vercel/older runtimes).
+* **Node.js**: `>=18` with npm (React 18, Vite 6, Tailwind CSS v4, Framer Motion, Recharts).
+* **Docker** (recommended for isolated firmware & archive extraction; not required for raw firmware dev mode).
 
-## Architecture
-- `docker/` — Hardened unprivileged Docker image for Binwalk + SquashFS/JFFS2/CPIO extraction (`--network=none`, `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`, `--read-only`, read-only firmware mount).
-- `backend/` — Python + FastAPI API, SQLite persistence, extraction orchestrator, inventory classifier, and scanner modules.
-  - **Fail-closed isolation default**: `IRONROOT_EXTRACTOR_MODE=docker` refuses unisolated host extraction when Docker is unavailable.
-  - **Local dev opt-in**: set `IRONROOT_ALLOW_UNISOLATED_FALLBACK=1` to permit pure-Python static extraction (`SquashFS v3/v4`, `JFFS2 LE/BE`, `CPIO`, `gzip`) when Docker is absent. All writes use in-flight `O_NOFOLLOW` + `0o644` hardening.
-- `frontend/` — React + Vite + Tailwind CSS light glassmorphism dashboard.
+## Supported Upload Formats
 
-## Build the Isolated Docker Extractor
+| Format | Type | Handler / Backend | Isolation Policy |
+|---|---|---|---|
+| `.bin` | Raw firmware image | Binwalk / Pure-Python static (SquashFS v3/v4, JFFS2 LE/BE, CPIO) | Docker-isolated default (`IRONROOT_ALLOW_UNISOLATED_FALLBACK=1` dev opt-in) |
+| `.img` | Firmware disk image | Binwalk / Pure-Python static | Docker-isolated default (dev opt-in) |
+| `.gz`, `.img.gz` | Standalone gzip-compressed firmware | Bounded gzip + firmware extractor | Docker-isolated default (dev opt-in) |
+| `.rar` | RAR4 and RAR5 archives | `rarfile` + `bsdtar` (`libarchive-tools`) / `unar` / `unrar` | **Docker-isolated required (fail-closed)** |
+| `.zip` | ZIP archives | Python stdlib `zipfile` (streaming, never `extractall`) | **Docker-isolated required (fail-closed)** |
+| `.7z` | 7-Zip archives | `py7zr` `WriterFactory` streaming (never `extractall`) | **Docker-isolated required (fail-closed)** |
+| `.tar.gz`, `.tgz` | Gzip-compressed TAR archives | Python stdlib `tarfile` + bounded gzip reader | **Docker-isolated required (fail-closed)** |
+
+Format detection uses **magic bytes and bounded structural checks**. Renamed archives (e.g., `.zip` renamed to `.bin`) are still routed through isolated archive preprocessing. Raw firmware images without a recognized filesystem magic at offset zero are accepted.
+
+## Assessment Outcome & Failure Handling
+
+| Successful Modules | Failed Modules | Scan Status | Behavior |
+|---:|---:|---|---|
+| 5 | 0 | `completed` | All findings prioritized and displayed |
+| 1–4 | 1–4 | `partial` | Successful module findings preserved; failed modules listed explicitly |
+| 0 | 5 | `failed` | Finding counts hidden (never shown as 0 vulnerabilities); failed module names & error shown |
+| — | — | `unsupported` | Unsupported firmware/archive format or zero firmware candidates discovered |
+
+## Structured Risk Scorecard & Developer Remediation Checklists
+Every finding keeps three separate fields:
+* `severity`: `critical | high | medium | low | unknown` (unscored CVEs stay `unknown`)
+* `confidence`: `high | medium | low`
+* `priority`: `P1 - Immediate | P2 - High | P3 - Medium | P4 - Low`
+* `priority_reason`: explicit explanation (e.g. `High severity × High confidence → P2 - High`)
+* `status`: `requires_review | verified` (indicators, version-only CVE matches, and ML anomalies always require review)
+* `evidence`: sanitized supporting snippet (secrets masked)
+* `remediation`: plain-language summary
+* `remediation_checklist`: concrete, step-by-step developer actions
+* `verification_steps`: concrete steps explaining how a developer verifies the fix
+
+## Validation & Evaluation Metrics (`GET /api/validation`)
+Four mandatory metrics (synthetic labelled benchmark kept strictly separate from live operational telemetry and archive operational metrics):
+1. **Extraction Success Rate** (`succeeded / attempted`)
+2. **True-Positive Flaw Discovery Count** (deduplicated per fixture)
+3. **Controlled-Benchmark False-Positive Rate** (`FP / (FP + TN)` over explicitly labelled benign units; `"N/A"` when undefined)
+4. **Scan Duration** (elapsed assessment time)
+
+Plus supplementary **Precision (`TP / (TP + FP)`)**, cached benchmark `executed_at` timestamp, separate **Archive Preprocessing Operational Telemetry**, and same-dataset/same-budget **ML-vs-Baseline Comparison** with explicit limitations.
+
+## Fresh-Clone Setup
+
 ```bash
+git clone https://github.com/martyn-in/ironroot.git
+cd ironroot
+
+# Backend dependencies
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r backend/requirements.txt
+
+# Frontend dependencies & production build
+cd frontend
+npm install
+npm run build
+cd ..
+
+# Build hardened Docker extractor (on a Docker-enabled host)
 docker build -f docker/extractor.Dockerfile -t ironroot-extractor:latest .
 ```
 
-## Run Backend
-```bash
-# Production (Docker isolation required, fail-closed)
-uvicorn backend.main:app --reload --port 8000
+## Run Locally
 
-# Local dev without Docker (explicit opt-in to pure-Python static fallback)
-IRONROOT_ALLOW_UNISOLATED_FALLBACK=1 uvicorn backend.main:app --reload --port 8000
-```
-
-## Run Frontend
 ```bash
-cd frontend
-npm install
-npm run dev
+# Backend — Production (fail-closed Docker isolation for firmware & archives)
+PYTHONPATH=. python3 -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+
+# Backend — Local dev without Docker (raw .bin/.img/.gz only; archives still fail closed)
+PYTHONPATH=. IRONROOT_ALLOW_UNISOLATED_FALLBACK=1 python3 -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+
+# Frontend dev server (in a second terminal)
+cd frontend && npm run dev -- --host 127.0.0.1 --port 5173
 ```
 
 ## Run Tests
+
 ```bash
-PYTHONPATH=. pytest -v backend/tests/
+PYTHONPATH=. python3 -m pytest backend/tests -v
 ```
+
+## Archive Security Limits & Environment Variables
+Copy [`.env.example`](.env.example) to `.env` to configure `IRONROOT_EXTRACTOR_MODE`, `IRONROOT_ALLOW_UNISOLATED_FALLBACK`, and all archive security limits (`IRONROOT_MAX_ARCHIVE_SIZE_MB`, `IRONROOT_MAX_EXTRACTED_SIZE_MB`, `IRONROOT_MAX_SINGLE_FILE_SIZE_MB`, `IRONROOT_MAX_ARCHIVE_FILES`, `IRONROOT_MAX_ARCHIVE_DEPTH`, `IRONROOT_MAX_NESTED_ARCHIVE_DEPTH`, `IRONROOT_MAX_COMPRESSION_RATIO`, `IRONROOT_ARCHIVE_TIMEOUT_SECONDS`, `IRONROOT_ALLOW_NESTED_ARCHIVES`).
+
+Both Docker extraction commands pass `--user <host-uid>:<host-gid>` (falling back to `10001:10001` only when invoked as root) to avoid Linux bind-mount permission failures while preserving non-root execution, `--network=none`, `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`, `--read-only`, `--tmpfs`, `--pids-limit`, `--memory`, `--cpus`, `--ulimit`, and `:ro` firmware mounts.
+
+## Demonstration Samples & Provenance
+Authorized publicly available firmware samples used for validation:
+* **OpenWrt x86 (`squashfs-combined-efi.img.gz`)** — Open-source router OS (GPL) used as a baseline test image.
+* **IoTGoat-x86 (`IoTGoat-x86.img`)** — OWASP intentionally vulnerable firmware image for authorized security testing.
+* **DVRF_v03.bin** — Damn Vulnerable Router Firmware (authorized educational MIPS router training image).
+
+## Explicit Disclosures & Limitations
+* **Binary analysis vs. full taint analysis**: IronRoot performs **static ELF metadata, security-mitigation, unsafe-API symbol, startup-script indicator, and custom YARA pattern checks** via PyELFTools and YARA — it does **not** perform full inter-procedural binary taint analysis.
+* **Static analysis visibility**: Static configuration/startup checks cannot prove whether a service (e.g., `telnetd`) is actively listening at runtime.
+* **Shared-process scanner concurrency**: Scanner modules run concurrently via Python threads with per-module exception handling; threads share process memory and do not provide OS-level process/memory isolation.
+* **ML triage limitations**: Unsupervised Isolation Forest produces relative structural outlier **review priority** scores only — never maliciousness verdicts. Legitimately large or compressed vendor binaries may produce false alarms; images with `<5` binaries are skipped.
+* **Docker & optional Syft status**: This development host does not have Docker or the optional `syft` CLI installed. Live Docker container build/run tests are marked `skipped` on Dockerless hosts and must be executed on a Docker-enabled host to verify container runtime behavior.
+* **Hosted Vercel deployment**: Serverless functions cannot run Docker, so `.rar`/`.zip`/`.7z`/`.tar.gz`/`.tgz` uploads intentionally fail closed with `docker_isolation_unavailable` on Vercel while `.bin`/`.img`/`.gz`/`.img.gz` remain supported via chunked private Blob staging + pure-Python extraction.

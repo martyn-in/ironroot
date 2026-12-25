@@ -349,3 +349,144 @@ def test_stage8_validation_helpers_and_endpoint(tmp_path: Path, monkeypatch) -> 
         assert ml_row["recall_at_k"] > comp["baseline_file_size"]["recall_at_k"]
         assert ml_row["recall_at_k"] > comp["baseline_alphabetical"]["recall_at_k"]
         assert ml_row["recall_at_k"] > comp["baseline_random_expected"]["recall_at_k"]
+
+
+def test_chunked_upload_reassembly_and_cleanup(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("IRONROOT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("IRONROOT_EXTRACTOR_MODE", "python_static")
+    monkeypatch.setenv("IRONROOT_ALLOW_UNISOLATED_FALLBACK", "1")
+    monkeypatch.setenv("IRONROOT_SYNC_PIPELINE", "1")
+    monkeypatch.delenv("BLOB_READ_WRITE_TOKEN", raising=False)
+    monkeypatch.delenv("VERCEL_BLOB_READ_WRITE_TOKEN", raising=False)
+    monkeypatch.delenv("BLOB_STORE_ID", raising=False)
+
+    sqfs = b"\x00" * 64 + build_squashfs_v4(
+        {"etc/app.conf": b"option enable_telnet '1'\npassword = ChunkedSecret123\n"}
+    )
+    mid = len(sqfs) // 2
+    part0, part1 = sqfs[:mid], sqfs[mid:]
+    upload_id = "a" * 32
+
+    with TestClient(app) as client:
+        bad = client.put("/api/uploads/bad-id/parts/0", content=b"abc")
+        assert bad.status_code == 400
+
+        r0 = client.put(f"/api/uploads/{upload_id}/parts/0", content=part0)
+        assert r0.status_code == 200 and r0.json()["size"] == len(part0)
+
+        r1 = client.put(f"/api/uploads/{upload_id}/parts/1", content=part1)
+        assert r1.status_code == 200 and r1.json()["size"] == len(part1)
+
+        done = client.post(
+            f"/api/uploads/{upload_id}/complete",
+            json={"filename": "chunked_test.img", "total_parts": 2, "device_info": "chunk test"},
+        )
+        assert done.status_code == 202
+        body = done.json()
+        assert body["status"] == "completed"
+        assert body["file_size"] == len(sqfs)
+        assert body["extracted_files_count"] == 1
+        assert isinstance(body["findings"], list) and len(body["findings"]) >= 1
+
+        # Verify staging chunks and extracted artifacts were cleaned up.
+        assert not (tmp_path / "data" / "uploads" / "_chunks" / upload_id).exists()
+        assert not (tmp_path / "data" / "uploads" / body["scan_id"]).exists()
+        assert not (tmp_path / "data" / "extracted" / body["scan_id"]).exists()
+
+        # Verify cold read routes succeed.
+        assert client.get(f"/api/scans/{body['scan_id']}").status_code == 200
+        assert client.get(f"/api/scans/{body['scan_id']}/findings").status_code == 200
+
+
+def test_pipeline_all_scanner_failure_matrix(tmp_path: Path, monkeypatch) -> None:
+    """Verify full status matrix: 5/0=completed, 4/1..1/4=partial, 0/5=failed."""
+    import backend.pipeline as pl
+
+    cfg = Settings(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "matrix.db",
+        uploads_dir=tmp_path / "data" / "uploads",
+        extracted_dir=tmp_path / "data" / "extracted",
+        extractor_mode="python_static",
+    )
+    init_db(cfg.db_path)
+    sqfs = b"\x00" * 64 + build_squashfs_v4({"etc/app.conf": b"option enable_telnet '1'\n"})
+
+    class OkScanner:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        def run(self, ctx: ScanContext) -> list[Finding]:
+            return [
+                Finding(
+                    finding_id=f"ok-{ctx.scan_id}-{self.name}",
+                    scan_id=ctx.scan_id,
+                    category="insecure_config",
+                    severity="high",
+                    confidence="high",
+                    priority="P2",
+                    evidence=f"ok finding from {self.name}",
+                    status="requires_review",
+                    remediation="fix",
+                )
+            ]
+
+    class FailScanner:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        def run(self, _ctx: ScanContext) -> list[Finding]:
+            raise RuntimeError(f"{self.name} exploded")
+
+    cases = [
+        ("m_5_0", 5, 0, "completed"),
+        ("m_4_1", 4, 1, "partial"),
+        ("m_3_2", 3, 2, "partial"),
+        ("m_2_3", 2, 3, "partial"),
+        ("m_1_4", 1, 4, "partial"),
+        ("m_0_5", 0, 5, "failed"),
+    ]
+    for scan_id, ok_count, fail_count, expected_status in cases:
+        scanners = [OkScanner(f"ok_{i}") for i in range(ok_count)] + [
+            FailScanner(f"fail_{i}") for i in range(fail_count)
+        ]
+        monkeypatch.setattr(pl, "default_scanners", lambda s=scanners: s)
+        up = cfg.uploads_dir / scan_id
+        up.mkdir(parents=True, exist_ok=True)
+        (up / "fw.img").write_bytes(sqfs)
+        create_scan(cfg.db_path, scan_id=scan_id, filename="fw.img", sha256="x", file_size=len(sqfs))
+        run_pipeline(scan_id, cfg)
+        rec = get_scan(cfg.db_path, scan_id)
+        assert rec is not None
+        assert rec.status == expected_status, f"{ok_count}/{fail_count} got {rec.status}"
+        assert len(rec.failed_stages) == fail_count
+        if expected_status == "failed":
+            assert sum(rec.severity_summary.model_dump().values()) == 0
+            assert rec.error_message and "All 5 security scanner module(s) failed" in rec.error_message
+        else:
+            assert sum(rec.severity_summary.model_dump().values()) == ok_count
+
+
+def test_remediation_checklist_verification_and_priority_reason(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("IRONROOT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("IRONROOT_EXTRACTOR_MODE", "python_static")
+    monkeypatch.setenv("IRONROOT_SYNC_PIPELINE", "1")
+
+    sqfs = b"\x00" * 64 + build_squashfs_v4(
+        {"etc/app.conf": b"option enable_telnet '1'\npassword = ChecklistSecret42\n"}
+    )
+    with TestClient(app) as client:
+        resp = client.post("/api/scans", files={"file": ("chk.img", sqfs, "application/octet-stream")})
+        assert resp.status_code == 202
+        scan_id = resp.json()["scan_id"]
+        findings = client.get(f"/api/scans/{scan_id}/findings").json()["findings"]
+        assert len(findings) >= 2
+        for f in findings:
+            assert f["priority_reason"]
+            assert isinstance(f["remediation_checklist"], list) and len(f["remediation_checklist"]) >= 2
+            assert isinstance(f["verification_steps"], list) and len(f["verification_steps"]) >= 1
+
+        val = client.get("/api/validation").json()["benchmark"]
+        assert val.get("executed_at")
+        assert val.get("benchmark_dataset", {}).get("firmware_cases") == 3
+        assert val["ml_validation"].get("ml_limitations")

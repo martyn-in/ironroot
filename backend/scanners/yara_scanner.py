@@ -27,26 +27,42 @@ def _make_finding_id(scan_id: str, rule_name: str, rel_path: str) -> str:
     return f"fnd-yra-{digest}"
 
 
+_COMPILED_RULES_CACHE: dict[tuple[str, tuple[tuple[str, int], ...]], yara.Rules] = {}
+
+
+def _load_compiled_rules(rules_dir: Path) -> yara.Rules | None:
+    if not rules_dir.exists():
+        return None
+
+    rule_files = sorted(
+        [p for p in rules_dir.iterdir() if p.is_file() and p.suffix.lower() in (".yar", ".yara")]
+    )
+    if not rule_files:
+        return None
+
+    sig = tuple((p.name, p.stat().st_mtime_ns) for p in rule_files)
+    cache_key = (str(rules_dir.resolve()), sig)
+    cached = _COMPILED_RULES_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    filepaths = {p.stem: str(p) for p in rule_files}
+    compiled = yara.compile(filepaths=filepaths)
+    _COMPILED_RULES_CACHE[cache_key] = compiled
+    return compiled
+
+
 class YaraPatternScanner:
     """Runs custom YARA rules and reports matches strictly as indicators requiring review."""
 
     name = "yara_pattern"
 
     def run(self, context: ScanContext) -> list[Finding]:
-        rules_dir = context.settings.rules_dir
-        if not rules_dir.exists():
-            return []
-
-        rule_files = sorted(
-            [p for p in rules_dir.iterdir() if p.is_file() and p.suffix.lower() in (".yar", ".yara")]
-        )
-        if not rule_files:
-            return []
-
-        filepaths = {p.stem: str(p) for p in rule_files}
         try:
-            compiled = yara.compile(filepaths=filepaths)
+            compiled = _load_compiled_rules(context.settings.rules_dir)
         except yara.Error:
+            return []
+        if compiled is None:
             return []
 
         findings: list[Finding] = []

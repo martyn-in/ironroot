@@ -539,6 +539,7 @@ def test_docker_command_isolation_flags(tmp_path: Path) -> None:
     out_dir.mkdir()
 
     cmd = DockerBinwalkExtractor.build_docker_command(fw, out_dir, "ironroot-extractor:latest")
+    assert "--user" in cmd
     assert "--network=none" in cmd
     assert "--cap-drop=ALL" in cmd
     assert "--security-opt=no-new-privileges:true" in cmd

@@ -22,10 +22,19 @@ import struct
 import subprocess
 import tarfile
 import zlib
-from compression import zstd as _zstd
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
+
+try:
+    from compression import zstd as _zstd  # Python 3.14+ stdlib
+except ImportError:
+    _zstd = None  # type: ignore[assignment]
+
+try:
+    import zstandard as _zstandard  # Optional fallback on Python <= 3.13
+except ImportError:
+    _zstandard = None  # type: ignore[assignment]
 
 from backend.config import Settings
 
@@ -210,6 +219,16 @@ def _count_regular_files(root: Path) -> int:
 # ---------------------------------------------------------------------------
 
 
+def _docker_non_root_user_arg() -> str:
+    """Return a non-root UID:GID matching the host owner on Linux bind mounts."""
+    if hasattr(os, "getuid") and hasattr(os, "getgid"):
+        uid = os.getuid()
+        gid = os.getgid()
+        if uid != 0:
+            return f"{uid}:{gid}"
+    return "10001:10001"
+
+
 class DockerBinwalkExtractor:
     """Runs Binwalk + filesystem extractors inside a locked-down Docker container."""
 
@@ -225,6 +244,8 @@ class DockerBinwalkExtractor:
             "docker",
             "run",
             "--rm",
+            "--user",
+            _docker_non_root_user_arg(),
             "--network=none",
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges:true",
@@ -461,7 +482,13 @@ def _squashfs_decompress(data: bytes, compression_id: int, max_len: int = 1024 *
 
         return lz4.block.decompress(data, uncompressed_size=max_len)
     if compression_id == 6:  # zstd
-        return _zstd.decompress(data)
+        if _zstd is not None:
+            return _zstd.decompress(data)
+        if _zstandard is not None:
+            dctx = _zstandard.ZstdDecompressor()
+            with dctx.stream_reader(io.BytesIO(data)) as reader:
+                return reader.read(max_len + 1)[:max_len]
+        raise ExtractionError("Zstandard decompression support is not available in this runtime.")
     raise ExtractionError(f"Unsupported SquashFS compression id: {compression_id}")
 
 
@@ -1512,8 +1539,15 @@ def _bounded_decompress_stream(
             dec = bz2.BZ2Decompressor()
             out = dec.decompress(chunk, max_length=max_output + 1)
         elif kind == "zstd":
-            dec = _zstd.ZstdDecompressor()
-            out = dec.decompress(chunk, max_length=max_output + 1)
+            if _zstd is not None:
+                dec = _zstd.ZstdDecompressor()
+                out = dec.decompress(chunk, max_length=max_output + 1)
+            elif _zstandard is not None:
+                dctx = _zstandard.ZstdDecompressor()
+                with dctx.stream_reader(io.BytesIO(chunk)) as reader:
+                    out = reader.read(max_output + 1)
+            else:
+                return None
         else:
             return None
     except Exception:
@@ -1734,14 +1768,19 @@ class PythonStaticExtractor:
 
 def get_extractor_capabilities(settings: Settings) -> dict[str, object]:
     """Report available extraction engines for /api/health."""
+    docker_avail = DockerBinwalkExtractor.is_available(settings.docker_image)
     return {
         "configured_mode": settings.extractor_mode,
         "fail_closed_default": True,
         "allow_unisolated_fallback": settings.allow_unisolated_fallback,
-        "docker_available": DockerBinwalkExtractor.is_available(settings.docker_image),
+        "docker_available": docker_avail,
         "docker_image": settings.docker_image,
         "local_binwalk_available": LocalBinwalkExtractor.is_available(),
         "python_static_available": True,
+        "archive_preprocessing_isolation": "docker_required_fail_closed",
+        "archive_preprocessing_available": docker_avail,
+        "supported_archive_formats": ["rar", "zip", "7z", "tar.gz", "tgz"],
+        "supported_firmware_formats": ["bin", "img", "gz", "img.gz"],
     }
 
 

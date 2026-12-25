@@ -8,9 +8,14 @@ from pydantic import BaseModel, Field
 
 ScanStatus = Literal[
     "queued",
+    "validating",
+    "archive_preprocessing",
+    "firmware_discovery",
+    "awaiting_firmware_selection",
     "extracting",
     "inventorying",
     "scanning",
+    "risk_scoring",
     "completed",
     "partial",
     "failed",
@@ -41,7 +46,10 @@ class Finding(BaseModel):
     priority: Union[int, float, str]
     evidence: str
     status: FindingStatus = "requires_review"
+    priority_reason: str = ""
     remediation: str
+    remediation_checklist: list[str] = Field(default_factory=list)
+    verification_steps: list[str] = Field(default_factory=list)
 
 
 class InventoryFile(BaseModel):
@@ -74,6 +82,50 @@ class SeveritySummary(BaseModel):
     unknown: int = 0
 
 
+class FirmwareCandidate(BaseModel):
+    """Discovered router firmware candidate inside an uploaded archive."""
+
+    candidate_id: str
+    filename: str
+    relative_path: str
+    file_size: int = Field(ge=0)
+    sha256: str
+    detected_format: str
+    discovery_reason: str = ""
+    selected: bool = False
+
+
+class ArchiveMetadata(BaseModel):
+    """Separate metadata for an uploaded compressed archive."""
+
+    original_filename: str
+    archive_sha256: str
+    detected_format: str
+    compressed_size: int = Field(ge=0)
+    actual_extracted_size: Optional[int] = None
+    entries_count: Optional[int] = None
+    candidate_count: Optional[int] = None
+    duration_seconds: Optional[float] = None
+    isolation_mode: Optional[str] = None
+    security_rejected: bool = False
+    warnings: list[str] = Field(default_factory=list)
+    failure_reason: Optional[str] = None
+
+
+class FirmwareMetadata(BaseModel):
+    """Separate metadata for the selected firmware image being analyzed."""
+
+    filename: str
+    relative_archive_path: Optional[str] = None
+    sha256: str
+    file_size: int = Field(ge=0)
+    detected_format: str
+
+
+class SelectFirmwareRequest(BaseModel):
+    candidate_id: str
+
+
 class ScanRecord(BaseModel):
     """Complete scan status record exposed by the API."""
 
@@ -98,6 +150,11 @@ class ScanRecord(BaseModel):
     created_at: str
     inventory_summary: InventorySummary = Field(default_factory=InventorySummary)
     severity_summary: SeveritySummary = Field(default_factory=SeveritySummary)
+    findings: Optional[list[Finding]] = None
+    is_archive: bool = False
+    archive_metadata: Optional[ArchiveMetadata] = None
+    firmware_metadata: Optional[FirmwareMetadata] = None
+    firmware_candidates: list[FirmwareCandidate] = Field(default_factory=list)
 
 
 class InventoryResponse(BaseModel):

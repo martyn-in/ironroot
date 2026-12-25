@@ -84,8 +84,10 @@ export default function FindingsList({
             </svg>
           </div>
           <p className="text-sm font-medium text-slate-600">
-            {scanStatus === "completed"
+            {scanStatus === "completed" || scanStatus === "partial"
               ? "No findings matched the current filters."
+              : scanStatus === "unsupported"
+              ? "Unsupported firmware format — no findings available."
               : scanStatus === "failed"
               ? "Scan failed — no findings available."
               : "Waiting for scan completion..."}

@@ -45,6 +45,12 @@ _PLACEHOLDER_EXACT = frozenset(
         "redacted",
         "masked",
         "n/a",
+        "required",
+        "requisite",
+        "sufficient",
+        "optional",
+        "include",
+        "substack",
     }
 )
 _PLACEHOLDER_SUBSTRINGS = ("example", "placeholder", "changeme", "your_", "replace_me", "insert_here")

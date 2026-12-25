@@ -6,6 +6,26 @@ const STATUS_STYLES = {
     dot: "bg-slate-400",
     pulse: false,
   },
+  validating: {
+    pill: "border-sky-300/80 bg-sky-500/12 text-sky-700",
+    dot: "bg-sky-500",
+    pulse: true,
+  },
+  archive_preprocessing: {
+    pill: "border-violet-300/80 bg-violet-500/12 text-violet-700",
+    dot: "bg-violet-500",
+    pulse: true,
+  },
+  firmware_discovery: {
+    pill: "border-indigo-300/80 bg-indigo-500/12 text-indigo-700",
+    dot: "bg-indigo-500",
+    pulse: true,
+  },
+  awaiting_firmware_selection: {
+    pill: "border-amber-300/80 bg-amber-500/12 text-amber-800",
+    dot: "bg-amber-500",
+    pulse: false,
+  },
   extracting: {
     pill: "border-sky-300/80 bg-sky-500/12 text-sky-700",
     dot: "bg-sky-500",
@@ -19,6 +39,11 @@ const STATUS_STYLES = {
   scanning: {
     pill: "border-violet-300/80 bg-violet-500/12 text-violet-700",
     dot: "bg-violet-500",
+    pulse: true,
+  },
+  risk_scoring: {
+    pill: "border-indigo-300/80 bg-indigo-500/12 text-indigo-700",
+    dot: "bg-indigo-500",
     pulse: true,
   },
   completed: {
@@ -142,6 +167,99 @@ export default function ScanProgress({ scan }) {
         <div className="mt-3 rounded-xl border border-amber-300/80 bg-amber-500/10 px-3.5 py-2 text-xs font-medium text-amber-900">
           Container isolation was not active for this scan (explicitly enabled unisolated
           development mode).
+        </div>
+      )}
+
+      {scan.archive_metadata && (
+        <div className="glass-inset mt-4 px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-slate-800">
+              Archive Preprocessing Metadata
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              <span className="rounded-full border border-violet-200/80 bg-violet-50/80 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-violet-700">
+                {scan.archive_metadata.detected_format}
+              </span>
+              {scan.archive_metadata.security_rejected && (
+                <span className="rounded-full border border-rose-300/80 bg-rose-50/90 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-rose-700">
+                  Security Rejection
+                </span>
+              )}
+              {scan.archive_metadata.isolation_mode === "docker_isolated" && (
+                <span className="rounded-full border border-emerald-200/80 bg-emerald-50/80 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-700">
+                  Docker Isolated
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-slate-600 sm:grid-cols-4">
+            <span className="tabular-nums">
+              Compressed:{" "}
+              <strong className="text-slate-800">
+                {(scan.archive_metadata.compressed_size / 1024).toFixed(1)} KB
+              </strong>
+            </span>
+            <span className="tabular-nums">
+              Extracted:{" "}
+              <strong className="text-slate-800">
+                {scan.archive_metadata.actual_extracted_size !== null &&
+                scan.archive_metadata.actual_extracted_size !== undefined
+                  ? `${(scan.archive_metadata.actual_extracted_size / 1024).toFixed(1)} KB`
+                  : "—"}
+              </strong>
+            </span>
+            <span className="tabular-nums">
+              Entries:{" "}
+              <strong className="text-slate-800">
+                {scan.archive_metadata.entries_count ?? "—"}
+              </strong>
+            </span>
+            <span className="tabular-nums">
+              Candidates:{" "}
+              <strong className="text-slate-800">
+                {scan.archive_metadata.candidate_count ?? "—"}
+              </strong>
+            </span>
+            {scan.archive_metadata.duration_seconds !== null &&
+              scan.archive_metadata.duration_seconds !== undefined && (
+                <span className="tabular-nums">
+                  Preprocess:{" "}
+                  <strong className="text-slate-800">
+                    {scan.archive_metadata.duration_seconds}s
+                  </strong>
+                </span>
+              )}
+            {scan.archive_metadata.failure_reason && (
+              <span className="col-span-2 font-mono text-rose-700">
+                Reason: {scan.archive_metadata.failure_reason}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {scan.firmware_metadata && scan.is_archive && (
+        <div className="glass-inset mt-3 px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-slate-800">Selected Firmware Image</span>
+            <span className="rounded-full border border-sky-200/80 bg-sky-50/80 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-700">
+              {scan.firmware_metadata.detected_format}
+            </span>
+          </div>
+          <div className="mt-1.5 space-y-0.5 font-mono text-[11px] text-slate-600">
+            <div className="break-all">
+              File: <strong className="text-slate-900">{scan.firmware_metadata.filename}</strong>{" "}
+              ({(scan.firmware_metadata.file_size / 1024).toFixed(1)} KB)
+            </div>
+            {scan.firmware_metadata.relative_archive_path && (
+              <div className="break-all">
+                Archive path: {scan.firmware_metadata.relative_archive_path}
+              </div>
+            )}
+            <div className="break-all">
+              Firmware SHA-256: {scan.firmware_metadata.sha256}
+            </div>
+          </div>
         </div>
       )}
 

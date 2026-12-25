@@ -164,6 +164,80 @@ export default function ValidationMetrics({ metrics, loading, error, onRefresh }
         </div>
       )}
 
+      {op?.archive_metrics && op.archive_metrics.archive_attempted > 0 && (
+        <div className="glass-inset mt-4 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 px-3.5 py-2 text-xs">
+            <span className="font-semibold text-slate-800">
+              Archive Preprocessing Operational Telemetry
+            </span>
+            <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+              Separate from scanner accuracy metrics
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-3 px-3.5 py-3 text-xs sm:grid-cols-4">
+            <div>
+              <div className="text-[10px] font-medium uppercase text-slate-500">
+                Archive Extraction Rate
+              </div>
+              <div className="mt-0.5 font-mono text-base font-bold text-slate-900 tabular-nums">
+                {formatRate(op.archive_metrics.archive_extraction_success_rate)}
+              </div>
+              <div className="text-[10px] text-slate-500 tabular-nums">
+                {op.archive_metrics.archive_completed}/{op.archive_metrics.archive_attempted} completed
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-medium uppercase text-slate-500">
+                Firmware Discovery Rate
+              </div>
+              <div className="mt-0.5 font-mono text-base font-bold text-slate-900 tabular-nums">
+                {formatRate(op.archive_metrics.firmware_discovery_success_rate)}
+              </div>
+              <div className="text-[10px] text-slate-500 tabular-nums">
+                {op.archive_metrics.firmware_discovery_succeeded}/
+                {op.archive_metrics.firmware_discovery_attempted} extracted
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-medium uppercase text-slate-500">
+                Security Rejections
+              </div>
+              <div className="mt-0.5 font-mono text-base font-bold text-rose-700 tabular-nums">
+                {op.archive_metrics.archive_security_rejected}
+              </div>
+              <div className="text-[10px] text-slate-500 tabular-nums">
+                Unsupported: {op.archive_metrics.archive_unsupported} · Failed:{" "}
+                {op.archive_metrics.archive_failed}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-medium uppercase text-slate-500">
+                Avg Preprocess Time
+              </div>
+              <div className="mt-0.5 font-mono text-base font-bold text-slate-900 tabular-nums">
+                {op.archive_metrics.preprocessing_duration_stats?.average_seconds !== null &&
+                op.archive_metrics.preprocessing_duration_stats?.average_seconds !== undefined
+                  ? `${op.archive_metrics.preprocessing_duration_stats.average_seconds}s`
+                  : "N/A"}
+              </div>
+            </div>
+          </div>
+          {op.archive_metrics.success_rate_by_format &&
+            Object.keys(op.archive_metrics.success_rate_by_format).length > 0 && (
+              <div className="flex flex-wrap gap-2 border-t border-slate-200/70 px-3.5 py-2 text-[11px] font-mono text-slate-600">
+                {Object.entries(op.archive_metrics.success_rate_by_format).map(([fmt, stats]) => (
+                  <span
+                    key={fmt}
+                    className="rounded-md border border-slate-200/80 bg-white/70 px-2 py-0.5 tabular-nums"
+                  >
+                    {fmt}: {formatRate(stats.success_rate)} ({stats.completed}/{stats.attempted})
+                  </span>
+                ))}
+              </div>
+            )}
+        </div>
+      )}
+
       {bench?.methodology_note && (
         <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
           {bench.methodology_note}
