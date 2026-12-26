@@ -156,11 +156,6 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function formatRate(val) {
-  if (val === "N/A" || val === null || val === undefined) return "N/A";
-  return `${(Number(val) * 100).toFixed(1)}%`;
-}
-
 function formatDuration(sec) {
   if (sec === null || sec === undefined) return "—";
   const num = Number(sec);
@@ -168,15 +163,6 @@ function formatDuration(sec) {
   const mins = Math.floor(num / 60);
   const rem = Math.round(num % 60);
   return `${mins} min ${rem} sec`;
-}
-
-function formatTimestamp(iso) {
-  if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleString();
-  } catch {
-    return String(iso);
-  }
 }
 
 function getStepIndex(scan) {
@@ -691,7 +677,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
   }
 
   return (
-    <section className="mx-auto max-w-3xl py-2 sm:py-6">
+    <section className="mx-auto w-full max-w-3xl py-0">
       <motion.div
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
@@ -700,7 +686,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
       <GlassCard
         as="form"
         onSubmit={handleSubmit}
-        className="justify-between rounded-3xl p-6 sm:p-9"
+        className="justify-between rounded-3xl p-5 sm:p-7"
       >
         <div>
           {/* Brand Emblem Row */}
@@ -716,7 +702,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
             </span>
           </div>
 
-          <h1 className="mt-5 text-balance font-pixel text-[2rem] leading-none text-[#A23325] min-[360px]:text-4xl sm:text-5xl">
+          <h1 className="mt-4 text-balance font-pixel text-[2rem] leading-none text-[#A23325] min-[360px]:text-4xl sm:text-5xl">
             Analyze Router Firmware Statically
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#514842]/85">
@@ -739,7 +725,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
               pickFile(e.dataTransfer?.files?.[0]);
             }}
             onClick={() => inputRef.current?.click()}
-            className={`relative mt-6 cursor-pointer overflow-hidden rounded-2xl border-2 border-dashed p-9 text-center transition sm:p-11 ${
+            className={`relative mt-4 cursor-pointer overflow-hidden rounded-2xl border-2 border-dashed p-6 text-center transition sm:p-7 ${
               dragActive
                 ? "border-[#211E1D] bg-[#F4E8D8]/55 shadow-[0_0_0_6px_rgba(162,51,37,0.14)]"
                 : isSubmitting
@@ -822,7 +808,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
           </motion.div>
 
           {/* Highlight-Reactive Format Chips */}
-          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="mt-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div
               className={`rounded-2xl p-3.5 transition ${
                 selectedFile && !fileIsArchive
@@ -882,7 +868,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
             </div>
           </div>
 
-          <div className="mt-5">
+          <div className="mt-4">
             <label htmlFor="device-info" className="block text-xs font-bold text-[#211E1D]">
               Device label <span className="font-normal text-[#514842]/65">(optional)</span>
             </label>
@@ -911,7 +897,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
           )}
         </div>
 
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/65 pt-5">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/65 pt-4">
           <span className="text-[11px] font-medium text-[#514842]/85">
             Read-only input · Sanitized evidence · Static inspection
           </span>
@@ -1042,7 +1028,7 @@ function FindingInspector({ finding, checkedSteps, onToggleStep }) {
             <path d="M20 20l-3.5-3.5" />
           </svg>
         </div>
-        <h4 className="text-sm font-bold text-[#211E1D]">Select a finding to inspect</h4>
+        <h4 className="font-pixel text-2xl leading-none text-[#211E1D]">Select a finding to inspect</h4>
         <p className="mx-auto mt-1 max-w-xs text-xs text-[#514842]/75">
           View separate risk fields, sanitized evidence, developer remediation checklist, and verification steps here.
         </p>
@@ -1194,182 +1180,12 @@ function FindingInspector({ finding, checkedSteps, onToggleStep }) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Live Telemetry & Evaluation Metrics Panel (ML Diagnostics Removed)         */
-/* -------------------------------------------------------------------------- */
-
-function ValidationPanel({ validation, loading, error, onRefresh }) {
-  const bench = validation?.benchmark;
-  const op = validation?.operational;
-  const am = op?.archive_metrics;
-  const archs = bench?.architectures_verified || [];
-  const hasArchiveTelemetry = Boolean(am && am.archive_attempted > 0);
-
-  return (
-    <section id="metrics-section" className="mt-10 scroll-mt-24 border-t border-white/70 pt-8">
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="font-pixel text-3xl leading-none text-[#211E1D] sm:text-4xl">
-            Live Telemetry &amp; Evaluation Metrics
-          </h2>
-          <p className="mt-0.5 text-xs text-[#514842]/80">
-            Real operational totals from SQLite alongside controlled-benchmark accuracy metrics.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {bench?.executed_at && (
-            <span className="glass-pill hidden rounded-full px-3 py-1 text-[10px] font-semibold text-[#211E1D] sm:inline-flex">
-              Benchmark run: {formatTimestamp(bench.executed_at)}
-            </span>
-          )}
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.96 }}
-            onClick={onRefresh}
-            disabled={loading}
-            className="glass-pill rounded-xl px-3.5 py-1.5 text-xs font-semibold text-[#211E1D] transition hover:bg-white/75 disabled:opacity-50"
-          >
-            {loading ? "Refreshing..." : "Refresh"}
-          </motion.button>
-        </div>
-      </div>
-
-      {error && (
-        <div className="mb-4 rounded-xl bg-[#FBE2D4]/90 px-4 py-2.5 text-xs font-semibold text-[#7F2318]">
-          {error}
-        </div>
-      )}
-
-      {/* Real Live SQLite Metrics + Mandatory Benchmark FPR & Precision */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <GlassCard tilt className="rounded-2xl p-4">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#514842]/75">
-            Live Extraction Rate
-          </div>
-          <div className="mt-1.5 text-2xl font-extrabold text-[#211E1D] tabular-nums">
-            {op ? formatRate(op.extraction_success_rate) : "—"}
-          </div>
-          <div className="mt-1 text-[11px] text-[#514842]/85 tabular-nums">
-            {op ? `${op.extraction_succeeded}/${op.extraction_attempted} live scans` : "—"}
-          </div>
-          {bench && (
-            <div className="mt-0.5 text-[10px] text-[#514842]/70 tabular-nums">
-              Benchmark: {formatRate(bench.extraction_success_rate)} ({bench.extraction_succeeded}/{bench.extraction_attempted})
-            </div>
-          )}
-        </GlassCard>
-
-        <GlassCard tilt className="rounded-2xl p-4">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#514842]/75">
-            Live Scan Duration
-          </div>
-          <div className="mt-1.5 text-2xl font-extrabold text-[#211E1D] tabular-nums">
-            {op?.duration_stats?.latest_seconds != null
-              ? formatDuration(op.duration_stats.latest_seconds)
-              : "—"}
-          </div>
-          <div className="mt-1 text-[11px] text-[#514842]/85 tabular-nums">
-            {op?.duration_stats?.average_seconds != null
-              ? `Avg: ${formatDuration(op.duration_stats.average_seconds)}`
-              : "No completed scans yet"}
-          </div>
-          <div className="mt-0.5 text-[10px] text-[#514842]/70 tabular-nums">
-            {op?.duration_stats?.count > 0
-              ? `Across ${op.duration_stats.count} scan(s)`
-              : "From SQLite telemetry"}
-          </div>
-        </GlassCard>
-
-        <GlassCard tilt className="rounded-2xl p-4">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#514842]/75">
-            Live Findings
-          </div>
-          <div className="mt-1.5 text-2xl font-extrabold text-[#211E1D] tabular-nums">
-            {op ? (op.total_findings ?? 0).toLocaleString() : "—"}
-          </div>
-          <div className="mt-1 text-[11px] text-[#514842]/85 tabular-nums">
-            {op ? `${op.scans_completed ?? 0} completed scan(s)` : "—"}
-          </div>
-          <div className="mt-0.5 text-[10px] text-[#514842]/70">Stored in SQLite</div>
-        </GlassCard>
-
-        <GlassCard tilt className="rounded-2xl p-4">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#514842]/75">
-            Benchmark FPR
-          </div>
-          <div className="mt-1.5 text-2xl font-extrabold text-[#211E1D] tabular-nums">
-            {bench ? formatRate(bench.controlled_fpr) : "—"}
-          </div>
-          <div className="mt-1 text-[11px] text-[#514842]/85 tabular-nums">
-            {bench
-              ? `TP: ${bench.true_positive_count} · FP: ${bench.false_positive_count} · TN: ${bench.controlled_true_negatives}`
-              : "—"}
-          </div>
-          <div className="mt-0.5 text-[10px] text-[#514842]/70 tabular-nums">
-            {bench ? `FP / (FP + TN) · ${bench.controlled_benign_units} benign` : "Labelled fixtures"}
-          </div>
-        </GlassCard>
-
-        <GlassCard tilt variant="dark" className="col-span-2 rounded-2xl p-4 text-white lg:col-span-1">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#F4E8D8]">
-            Precision
-          </div>
-          <div className="mt-1.5 text-2xl font-extrabold tabular-nums">
-            {bench ? formatRate(bench.precision) : "—"}
-          </div>
-          <div className="mt-1 text-[11px] text-[#F4E8D8]/85">Formula: TP / (TP + FP)</div>
-          {archs.length > 0 && (
-            <div className="mt-1.5 inline-flex w-fit rounded-full bg-white/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#F4E8D8]">
-              {archs.join(" · ")}
-            </div>
-          )}
-        </GlassCard>
-      </div>
-
-      {/* Conditional Archive Operational Telemetry */}
-      {hasArchiveTelemetry && (
-        <GlassCard className="mt-5 rounded-2xl p-5">
-          <Eyebrow>Archive Operational Telemetry</Eyebrow>
-          <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
-            <div className="glass-inset rounded-xl p-3">
-              <div className="text-[10px] text-[#514842]/75">Extraction rate</div>
-              <div className="mt-0.5 font-mono text-base font-bold text-[#211E1D] tabular-nums">
-                {formatRate(am.archive_extraction_success_rate)} ({am.archive_completed}/{am.archive_attempted})
-              </div>
-            </div>
-            <div className="glass-inset rounded-xl p-3">
-              <div className="text-[10px] text-[#514842]/75">Discovery rate</div>
-              <div className="mt-0.5 font-mono text-base font-bold text-[#211E1D] tabular-nums">
-                {formatRate(am.firmware_discovery_success_rate)}
-              </div>
-            </div>
-            <div className="glass-inset rounded-xl p-3">
-              <div className="text-[10px] text-[#514842]/75">Security rejections</div>
-              <div className="mt-0.5 font-mono text-base font-bold text-[#7F2318] tabular-nums">
-                {am.archive_security_rejected}
-              </div>
-            </div>
-            <div className="glass-inset rounded-xl p-3">
-              <div className="text-[10px] text-[#514842]/75">Unsupported / failed</div>
-              <div className="mt-0.5 font-mono text-base font-bold text-[#211E1D] tabular-nums">
-                {(am.archive_unsupported ?? 0) + (am.archive_failed ?? 0)}
-              </div>
-            </div>
-          </div>
-        </GlassCard>
-      )}
-    </section>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
 /* Main IronRoot Dashboard                                                    */
 /* -------------------------------------------------------------------------- */
 
 export default function Dashboard() {
   const [connError, setConnError] = useState("");
   const [validation, setValidation] = useState(null);
-  const [valLoading, setValLoading] = useState(false);
-  const [valError, setValError] = useState("");
 
   const [scan, setScan] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -1393,32 +1209,22 @@ export default function Dashboard() {
   const workbenchRef = useRef(null);
 
   const loadBootstrap = useCallback(async () => {
-    setValLoading(true);
-    setValError("");
     setConnError("");
     try {
       const [, v] = await Promise.all([fetchHealth(), fetchValidationMetrics()]);
       setValidation(v);
     } catch (err) {
-      const msg = err.message || "Unable to reach the IronRoot backend API.";
-      setConnError(msg);
-      setValError(msg);
-    } finally {
-      setValLoading(false);
+      setConnError(err.message || "Unable to reach the IronRoot backend API.");
     }
   }, []);
 
   const loadValidation = useCallback(async () => {
-    setValLoading(true);
-    setValError("");
     try {
       const v = await fetchValidationMetrics();
       setValidation(v);
       setConnError("");
-    } catch (err) {
-      setValError(err.message || "Error loading validation metrics.");
-    } finally {
-      setValLoading(false);
+    } catch {
+      // Keep existing validation snapshot if background refresh fails.
     }
   }, []);
 
@@ -1715,7 +1521,6 @@ export default function Dashboard() {
                 { id: "overview-section", label: "Overview" },
                 { id: "charts-section", label: "Charts" },
                 { id: "findings-workbench", label: "Findings" },
-                { id: "metrics-section", label: "Metrics" },
               ].map((navItem) => (
                 <button
                   key={navItem.id}
@@ -1752,7 +1557,11 @@ export default function Dashboard() {
         </header>
       </div>
 
-      <main className="mx-auto max-w-[1440px] px-4 py-7 sm:px-6 lg:px-8">
+      <main
+        className={`mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 ${
+          !scan ? "flex min-h-[calc(100vh-5.5rem)] flex-col justify-center py-4 sm:py-6" : "py-7"
+        }`}
+      >
         {/* Backend Connectivity Alert */}
         {connError && (
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FBE2D4]/85 px-5 py-3.5 text-xs text-[#7F2318] ring-1 ring-[#A23325]/60 backdrop-blur-xl">
@@ -2096,7 +1905,7 @@ export default function Dashboard() {
 
             {scan.status === "unsupported" && (
               <GlassCard className="rounded-2xl p-6 text-center">
-                <h3 className="text-base font-bold text-[#211E1D]">Unsupported Firmware or Archive</h3>
+                <h3 className="font-pixel text-[1.75rem] leading-none text-[#211E1D]">Unsupported Firmware or Archive</h3>
                 <p className="mx-auto mt-1.5 max-w-xl text-xs leading-relaxed text-[#514842]">
                   {scan.error_message ||
                     "No supported router filesystem (SquashFS, JFFS2, CPIO) or valid firmware candidate was discovered. An unsupported scan never implies zero vulnerabilities."}
@@ -2106,7 +1915,7 @@ export default function Dashboard() {
 
             {scan.status === "failed" && (
               <div className="rounded-2xl bg-[#FBE2D4]/85 p-6 ring-1 ring-[#A23325]/60 backdrop-blur-xl">
-                <h3 className="text-base font-bold text-[#7F2318]">Assessment Failed</h3>
+                <h3 className="font-pixel text-[1.75rem] leading-none text-[#7F2318]">Assessment Failed</h3>
                 <p className="mt-1 text-xs text-[#7F2318]">
                   Finding counts are intentionally hidden because the assessment did not finish. A failed scan never indicates zero vulnerabilities.
                 </p>
@@ -2416,14 +2225,6 @@ export default function Dashboard() {
             )}
           </div>
         )}
-
-        {/* Always-Visible Live Telemetry & Evaluation Metrics */}
-        <ValidationPanel
-          validation={validation}
-          loading={valLoading}
-          error={valError}
-          onRefresh={loadValidation}
-        />
       </main>
     </div>
   );
