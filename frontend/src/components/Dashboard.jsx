@@ -523,7 +523,7 @@ function SeverityDistributionCard({ counts, activeSeverity, onToggleSeverity }) 
       <div className="flex items-start justify-between gap-2">
         <div>
           <Eyebrow>Severity Distribution</Eyebrow>
-          <h3 className="mt-1 text-base font-extrabold text-[#211E1D]">Findings by severity</h3>
+          <h3 className="mt-1 font-pixel text-[1.75rem] leading-none text-[#211E1D]">Findings by severity</h3>
           <p className="text-xs text-[#514842]/75">Click a ring or legend row to filter</p>
         </div>
         {activeSeverity && (
@@ -716,7 +716,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
             </span>
           </div>
 
-          <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-[#211E1D] sm:text-3xl">
+          <h1 className="mt-5 text-balance font-pixel text-[2rem] leading-none text-[#A23325] min-[360px]:text-4xl sm:text-5xl">
             Analyze Router Firmware Statically
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#514842]/85">
@@ -957,7 +957,7 @@ function CandidateSelector({ candidates, onSelectCandidate, isSubmitting }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <Eyebrow>Action Required · Candidate Selection</Eyebrow>
-          <h3 className="mt-1 text-base font-extrabold text-[#211E1D]">
+          <h3 className="mt-1 font-pixel text-[1.75rem] leading-none text-[#211E1D]">
             Choose which firmware image to analyze
           </h3>
           <p className="mt-1 text-xs text-[#514842]/80">
@@ -1208,7 +1208,7 @@ function ValidationPanel({ validation, loading, error, onRefresh }) {
     <section id="metrics-section" className="mt-10 scroll-mt-24 border-t border-white/70 pt-8">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-lg font-extrabold tracking-tight text-[#211E1D]">
+          <h2 className="font-pixel text-3xl leading-none text-[#211E1D] sm:text-4xl">
             Live Telemetry &amp; Evaluation Metrics
           </h2>
           <p className="mt-0.5 text-xs text-[#514842]/80">
@@ -1699,7 +1699,7 @@ export default function Dashboard() {
               className="h-10 w-10 cursor-pointer rounded-xl object-cover shadow-[0_6px_18px_rgba(33,30,29,0.24)] ring-1 ring-white/75"
             />
             <div>
-              <div className="text-base font-extrabold leading-tight tracking-tight text-[#211E1D]">
+              <div className="font-pixel text-[2rem] leading-[0.9] text-[#211E1D]">
                 IronRoot
               </div>
               <div className="text-[11px] font-medium text-[#514842]/75">
@@ -2155,7 +2155,7 @@ export default function Dashboard() {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <Eyebrow>Scanner Coverage</Eyebrow>
-                        <h3 className="mt-1 text-base font-extrabold text-[#211E1D]">
+                        <h3 className="mt-1 font-pixel text-[1.75rem] leading-none text-[#211E1D]">
                           Findings by scanning stage
                         </h3>
                         <p className="text-xs text-[#514842]/75">
@@ -2222,7 +2222,7 @@ export default function Dashboard() {
                 <section id="findings-workbench" ref={workbenchRef} className="scroll-mt-24">
                   <div className="mb-3.5">
                     <Eyebrow>Findings &amp; Remediation Workbench</Eyebrow>
-                    <h2 className="mt-1 text-lg font-extrabold tracking-tight text-[#211E1D]">
+                    <h2 className="mt-1 font-pixel text-3xl leading-none text-[#211E1D] sm:text-4xl">
                       Inspect Evidence &amp; Developer Checklists
                     </h2>
                   </div>

@@ -1,4 +1,9 @@
 @import "tailwindcss";
+@import "@fontsource/jersey-10/latin.css";
+
+@theme {
+  --font-pixel: "Jersey 10", "Plus Jakarta Sans", system-ui, sans-serif;
+}
 
 @keyframes glass-float {
   0%, 100% {
