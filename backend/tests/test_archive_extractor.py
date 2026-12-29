@@ -553,6 +553,70 @@ def test_isolation_docker_command_flags_and_fail_closed(tmp_path: Path, monkeypa
     assert exc.value.failure_reason == "docker_isolation_unavailable"
 
 
+def test_isolation_explicit_archive_fallback_opt_in(tmp_path: Path, monkeypatch) -> None:
+    """Explicit IRONROOT_ALLOW_UNISOLATED_ARCHIVE_FALLBACK=1 enables bounded fallback safely."""
+    arch = tmp_path / "fw.zip"
+    arch.write_bytes(_make_zip([("fw/router.bin", _make_fw_bytes(), None, 0)]))
+    evil = tmp_path / "evil.zip"
+    evil.write_bytes(_make_zip([("../escape.bin", _make_fw_bytes(), None, 0)]))
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "db.sqlite",
+        uploads_dir=tmp_path / "data" / "uploads",
+        extracted_dir=tmp_path / "data" / "extracted",
+        extractor_mode="docker",
+        allow_unisolated_fallback=True,
+        allow_unisolated_archive_fallback=True,
+    )
+    monkeypatch.setattr(DockerBinwalkExtractor, "is_available", staticmethod(lambda _img: False))
+
+    res = DockerArchivePreprocessor().preprocess(arch, tmp_path / "stage_ok", settings, detected_format="zip")
+    assert res.isolation_mode == "unisolated_python_archive_fallback"
+    assert len(res.candidates) == 1
+    assert any("IRONROOT_ALLOW_UNISOLATED_ARCHIVE_FALLBACK=1" in w for w in res.warnings)
+
+    # All security checks (e.g. Zip Slip traversal) remain strictly enforced in fallback mode.
+    with pytest.raises(ArchiveSecurityError) as exc:
+        DockerArchivePreprocessor().preprocess(evil, tmp_path / "stage_evil", settings, detected_format="zip")
+    assert exc.value.failure_reason == "path_traversal"
+
+
+def test_nested_lzma_uimage_initramfs_cpio_extraction(tmp_path: Path) -> None:
+    """Extract a synthetic uImage + model header + LZMA-Alone kernel + nested LZMA-Alone CPIO initramfs."""
+    import lzma
+    import stat
+    from backend.extractor import PythonStaticExtractor
+    from backend.validation import _build_cpio_newc
+
+    cpio_payload = _build_cpio_newc(
+        [
+            ("etc/config.conf", b"option enable_telnet '1'\npassword = LzmaSecret99\n", stat.S_IFREG | 0o644),
+            ("bin/hello", b"#!/bin/sh\necho hi\n", stat.S_IFREG | 0o755),
+        ]
+    )
+    inner_lzma = lzma.compress(cpio_payload, format=lzma.FORMAT_ALONE)
+    fake_kernel = b"Linux version 3.10.14+ fake\x00" + b"\x00" * 64 + inner_lzma
+    outer_lzma = lzma.compress(fake_kernel, format=lzma.FORMAT_ALONE)
+    uimage_hdr = b"\x27\x05\x19\x56" + b"\x00" * 60
+    vendor_hdr = b"DIR-882".ljust(96, b"\x00")
+    fw_path = tmp_path / "dir882_synth.bin"
+    fw_path.write_bytes(uimage_hdr + vendor_hdr + outer_lzma)
+
+    out_dir = tmp_path / "out"
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "db.sqlite",
+        uploads_dir=tmp_path / "data" / "uploads",
+        extracted_dir=tmp_path / "data" / "extracted",
+        extractor_mode="python_static",
+    )
+    res = PythonStaticExtractor().extract(fw_path, out_dir, settings)
+    extracted_names = sorted(p.name for p in res.extracted_dir.rglob("*") if p.is_file())
+    assert "config.conf" in extracted_names
+    assert "hello" in extracted_names
+    assert any(fs.startswith("cpio@") for fs in res.filesystems_detected)
+
+
 def test_isolation_timeout_cleans_output_dir(tmp_path: Path, monkeypatch) -> None:
     arch = tmp_path / "fw.zip"
     arch.write_bytes(_make_zip([("fw.bin", _make_fw_bytes(), None, 0)]))

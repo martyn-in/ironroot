@@ -1518,6 +1518,23 @@ def _decompress_gzip_bounded(data: bytes, max_output: int) -> Optional[bytes]:
     return bytes(out) if out else None
 
 
+def _is_valid_lzma_alone_header(data: bytes, offset: int, max_output: int) -> bool:
+    """Validate an embedded LZMA-Alone (.lzma) header (lc=3, lp=0, pb=2 -> 0x5D)."""
+    if offset + 13 > len(data) or data[offset] != 0x5D:
+        return False
+    dict_size = struct.unpack_from("<I", data, offset + 1)[0]
+    if not (4096 <= dict_size <= 64 * 1024 * 1024):
+        return False
+    is_pow2 = (dict_size & (dict_size - 1)) == 0
+    is_three_pow2 = dict_size % 3 == 0 and ((dict_size // 3) & ((dict_size // 3) - 1)) == 0
+    if not (is_pow2 or is_three_pow2):
+        return False
+    uncomp_size = struct.unpack_from("<Q", data, offset + 5)[0]
+    if uncomp_size != 0xFFFFFFFFFFFFFFFF and not (64 <= uncomp_size <= max_output):
+        return False
+    return True
+
+
 def _bounded_decompress_stream(
     data: bytes,
     offset: int,
@@ -1534,6 +1551,9 @@ def _bounded_decompress_stream(
             out = dec.decompress(chunk, max_output + 1)
         elif kind == "xz":
             dec = lzma.LZMADecompressor(format=lzma.FORMAT_XZ)
+            out = dec.decompress(chunk, max_length=max_output + 1)
+        elif kind == "lzma":
+            dec = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE)
             out = dec.decompress(chunk, max_length=max_output + 1)
         elif kind == "bz2":
             dec = bz2.BZ2Decompressor()
@@ -1724,11 +1744,12 @@ class PythonStaticExtractor:
                 shutil.rmtree(dest, ignore_errors=True)
                 pos = idx + 6
 
-        # 4. Compressed embedded streams (gzip, xz, bz2, zstd) -> recurse up to _MAX_RECURSION_DEPTH
+        # 4. Compressed embedded streams (gzip, xz, lzma, bz2, zstd) -> recurse up to _MAX_RECURSION_DEPTH
         if depth < _MAX_RECURSION_DEPTH:
             stream_sigs = (
                 ("gzip", b"\x1f\x8b\x08"),
                 ("xz", b"\xfd7zXZ\x00"),
+                ("lzma", b"\x5d\x00\x00"),
                 ("bz2", b"BZh"),
                 ("zstd", b"\x28\xb5\x2f\xfd"),
             )
@@ -1741,6 +1762,9 @@ class PythonStaticExtractor:
                         idx = data.find(sig, pos)
                         if idx == -1:
                             break
+                        if kind == "lzma" and not _is_valid_lzma_alone_header(data, idx, max_out):
+                            pos = idx + 1
+                            continue
                         attempts += 1
                         decompressed = _bounded_decompress_stream(data, idx, kind, max_out)
                         if decompressed:
@@ -1769,16 +1793,22 @@ class PythonStaticExtractor:
 def get_extractor_capabilities(settings: Settings) -> dict[str, object]:
     """Report available extraction engines for /api/health."""
     docker_avail = DockerBinwalkExtractor.is_available(settings.docker_image)
+    archive_iso = (
+        "unisolated_python_archive_fallback"
+        if (not docker_avail and settings.allow_unisolated_archive_fallback)
+        else "docker_required_fail_closed"
+    )
     return {
         "configured_mode": settings.extractor_mode,
         "fail_closed_default": True,
         "allow_unisolated_fallback": settings.allow_unisolated_fallback,
+        "allow_unisolated_archive_fallback": settings.allow_unisolated_archive_fallback,
         "docker_available": docker_avail,
         "docker_image": settings.docker_image,
         "local_binwalk_available": LocalBinwalkExtractor.is_available(),
         "python_static_available": True,
-        "archive_preprocessing_isolation": "docker_required_fail_closed",
-        "archive_preprocessing_available": docker_avail,
+        "archive_preprocessing_isolation": archive_iso,
+        "archive_preprocessing_available": docker_avail or settings.allow_unisolated_archive_fallback,
         "supported_archive_formats": ["rar", "zip", "7z", "tar.gz", "tgz"],
         "supported_firmware_formats": ["bin", "img", "gz", "img.gz"],
     }

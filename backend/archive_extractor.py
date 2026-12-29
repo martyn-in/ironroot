@@ -1769,8 +1769,21 @@ class DockerArchivePreprocessor:
         *,
         detected_format: Optional[str] = None,
     ) -> ArchiveExtractionResult:
-        """Fail-closed archive preprocessing: NEVER falls back to host execution."""
+        """Fail-closed archive preprocessing unless explicit archive fallback is opted in."""
         if not DockerBinwalkExtractor.is_available(settings.docker_image):
+            if settings.allow_unisolated_archive_fallback:
+                res = preprocess_archive_in_process(
+                    archive_path,
+                    output_dir,
+                    settings.archive_limits,
+                    detected_format=detected_format,
+                    isolation_mode="unisolated_python_archive_fallback",
+                )
+                res.warnings.append(
+                    "Docker unavailable; ran bounded pure-Python archive fallback "
+                    "(IRONROOT_ALLOW_UNISOLATED_ARCHIVE_FALLBACK=1)."
+                )
+                return res
             raise ArchiveIsolationUnavailableError(
                 "docker_isolation_unavailable",
                 "Isolated Docker archive preprocessing is unavailable. "

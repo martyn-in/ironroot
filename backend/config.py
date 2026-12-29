@@ -79,6 +79,7 @@ class Settings:
     rules_dir: Path = field(default_factory=lambda: BASE_DIR / "rules")
     extractor_mode: str = "docker"
     allow_unisolated_fallback: bool = False
+    allow_unisolated_archive_fallback: bool = False
     sync_pipeline: bool = False
     docker_image: str = "ironroot-extractor:latest"
     extraction_timeout_seconds: int = 300
@@ -119,6 +120,7 @@ def get_settings() -> Settings:
         rules_dir=BASE_DIR / "rules",
         extractor_mode=os.getenv("IRONROOT_EXTRACTOR_MODE", "docker").strip().lower(),
         allow_unisolated_fallback=_env_bool("IRONROOT_ALLOW_UNISOLATED_FALLBACK", on_vercel),
+        allow_unisolated_archive_fallback=_env_bool("IRONROOT_ALLOW_UNISOLATED_ARCHIVE_FALLBACK", False),
         sync_pipeline=_env_bool("IRONROOT_SYNC_PIPELINE", on_vercel),
         docker_image=os.getenv("IRONROOT_DOCKER_IMAGE", "ironroot-extractor:latest"),
         extraction_timeout_seconds=_env_int("IRONROOT_EXTRACTION_TIMEOUT", 300),

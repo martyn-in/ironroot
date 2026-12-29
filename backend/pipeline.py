@@ -31,7 +31,12 @@ from backend.database.repository import (
     update_scan,
     utc_now_iso,
 )
-from backend.extractor import UnsupportedFirmwareError, extract_firmware, safe_join_within
+from backend.extractor import (
+    DockerBinwalkExtractor,
+    UnsupportedFirmwareError,
+    extract_firmware,
+    safe_join_within,
+)
 from backend.inventory import build_inventory
 from backend.models import Finding, FirmwareCandidate
 from backend.scanners import BaseScanner, ScanContext
@@ -316,6 +321,13 @@ def run_pipeline(scan_id: str, settings: Optional[Settings] = None) -> None:
                     is_security_rejection=True,
                 )
 
+            if DockerBinwalkExtractor.is_available(cfg.docker_image):
+                arch_stage_msg = f"Extracting {sig.detected_format.upper()} archive inside isolated Docker container..."
+            elif cfg.allow_unisolated_archive_fallback:
+                arch_stage_msg = f"Extracting {sig.detected_format.upper()} archive (bounded Python fallback)..."
+            else:
+                arch_stage_msg = f"Extracting {sig.detected_format.upper()} archive inside isolated Docker container..."
+
             update_scan(
                 cfg.db_path,
                 scan_id,
@@ -323,7 +335,7 @@ def run_pipeline(scan_id: str, settings: Optional[Settings] = None) -> None:
                 archive_format=sig.detected_format,
                 status="archive_preprocessing",
                 progress=12,
-                stage_message=f"Extracting {sig.detected_format.upper()} archive inside isolated Docker container...",
+                stage_message=arch_stage_msg,
             )
             arch_res = DockerArchivePreprocessor().preprocess(
                 firmware_path,
