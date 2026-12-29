@@ -2142,9 +2142,20 @@ export default function Dashboard() {
                     {/* Left: Scannable Translucent Findings List */}
                     <GlassCard className="overflow-hidden rounded-2xl lg:col-span-6 xl:col-span-7">
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/65 px-5 py-3 text-xs">
-                        <span className="font-bold text-[#211E1D] tabular-nums">
-                          Showing {filteredFindings.length} of {findings.length} findings
-                        </span>
+                        <div>
+                          <span className="font-bold text-[#211E1D] tabular-nums">
+                            Showing {filteredFindings.length} of {findings.length} findings
+                          </span>
+                          {findings.some((f) =>
+                            /(?:lzma_0x|cpio_0x|squashfs_0x|squashfs3_0x|jffs2_|shrs_root|gzip_root)/.test(
+                              f.evidence || ""
+                            )
+                          ) && (
+                            <p className="mt-0.5 text-[10px] text-[#514842]/80">
+                              Paths reflect extraction-layer provenance (e.g. lzma_0xa0 → cpio_0x0), not duplicated files.
+                            </p>
+                          )}
+                        </div>
                         <span className="glass-pill hidden rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#514842] sm:inline-flex">
                           ↑↓ Keys to navigate
                         </span>
@@ -2160,7 +2171,15 @@ export default function Dashboard() {
                         >
                           {filteredFindings.length === 0 ? (
                             <div className="px-6 py-14 text-center text-xs text-[#514842]">
-                              No findings match the current filters.
+                              {activeTab === "ml" &&
+                              !activeSeverity &&
+                              !priorityFilter &&
+                              !statusFilter &&
+                              !searchQuery.trim()
+                                ? (scan?.inventory_summary?.binary ?? 0) < 5
+                                  ? "ML triage skipped: fewer than 5 eligible binaries were found in this firmware (unsupervised Isolation Forest requires at least 5 binaries to form a peer baseline)."
+                                  : "No structural outlier binaries were flagged by Isolation Forest in this firmware."
+                                : "No findings match the current filters."}
                             </div>
                           ) : (
                             <ul className="max-h-[680px] divide-y divide-white/55 overflow-y-auto">

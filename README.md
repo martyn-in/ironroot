@@ -120,3 +120,13 @@ The project lists OpenWrt x86, OWASP IoTGoat x86 and `DVRF_v03.bin` as example i
 - [Risk scoring](backend/scanners/risk_scoring.py) defines review priorities, remediation checklists and verification steps. [Validation](backend/validation.py) defines the benchmark and its metrics.
 
 </details>
+
+## Demo Readiness & Known Static-Analysis Limitations
+
+- **Choose one demo environment & pre-warm Docker:** Local Docker mode runs hardened container extraction (`--network=none`, `--cap-drop=ALL`, `--read-only`, UID `10001`). Pre-warm before a timed demo with `docker run --rm --entrypoint id ironroot-extractor:latest` and run one throwaway scan. The hosted Vercel demo uses the pure-Python fallback instead of Docker; pick one environment for your demo rather than switching live.
+- **Extraction-layer provenance paths:** Paths such as `lzma_0xa0/lzma_0x89f6b4/cpio_0x0/...` record which compression/filesystem layer each file was recovered from — that is provenance, not duplication.
+- **Supported vs unsupported filesystems:** Extraction covers SquashFS v3/v4, JFFS2, CPIO, gzip/LZMA/XZ/BZ2/Zstd streams, and standard D-Link `SHRS` containers. Modern eMMC/NAND filesystems such as **UBIFS**, **ext2/ext3/ext4**, and **F2FS** are explicitly detected and reported as unsupported rather than mislabeled as encrypted.
+- **ML triage baseline & determinism:** Unsupervised Isolation Forest uses a fixed `random_state=42` for deterministic scoring and skips images with fewer than 5 eligible binaries (explained explicitly in the dashboard ML tab).
+- **Packed binaries & obfuscated secrets:** High-entropy or UPX-marked ELF binaries are flagged as low-confidence manual-review indicators noting reduced static string/symbol visibility. Pattern-based secret checks target plaintext credentials, tokens, and PEM keys — they do **not** claim to catch XOR-, base64-, or custom-encoded secrets.
+- **Untrusted firmware defenses:** Extraction enforces cumulative byte/file/depth limits, compression-ratio guards, `O_NOFOLLOW`, path-traversal rejection, non-executable `0o644` permissions, and device/FIFO/socket stripping.
+

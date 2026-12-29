@@ -157,12 +157,12 @@ def compute_priority_reason(finding: Finding, priority: str) -> str:
     return f"{base}."
 
 
-def finding_sort_key(finding: Finding) -> tuple[int, int, int, str]:
-    """Deterministic ordering: highest priority, then severity, then confidence."""
+def finding_sort_key(finding: Finding) -> tuple[int, int, int, str, str, str]:
+    """Deterministic ordering independent of scan_id: priority, severity, confidence, category, evidence."""
     prio_rank = _PRIORITY_RANK.get(str(finding.priority), 4)
     sev_rank = _SEVERITY_RANK.get(finding.severity, 5)
     conf_rank = _CONFIDENCE_RANK.get(finding.confidence, 3)
-    return (prio_rank, sev_rank, conf_rank, finding.finding_id)
+    return (prio_rank, sev_rank, conf_rank, finding.category, finding.evidence, finding.finding_id)
 
 
 class RiskScoringEngine:

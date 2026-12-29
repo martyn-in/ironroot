@@ -1705,6 +1705,27 @@ def _unwrap_dlink_shrs(data: bytes, max_output: int) -> Optional[bytes]:
     return None
 
 
+def _detect_unsupported_filesystem(data: bytes) -> Optional[str]:
+    """Identify known unsupported router filesystems so they are never mislabeled as encrypted."""
+    head = data[:4096]
+    if b"\x31\x18\x10\x06" in head:
+        return (
+            "Unsupported filesystem detected (UBIFS). IronRoot currently extracts SquashFS v3/v4, "
+            "JFFS2, CPIO, gzip/LZMA/XZ/BZ2/Zstd streams, and standard D-Link SHRS containers."
+        )
+    if len(data) >= 0x440 and data[0x438:0x43A] == b"\x53\xef":
+        return (
+            "Unsupported filesystem detected (ext2/ext3/ext4). IronRoot currently extracts SquashFS v3/v4, "
+            "JFFS2, CPIO, gzip/LZMA/XZ/BZ2/Zstd streams, and standard D-Link SHRS containers."
+        )
+    if len(data) >= 0x404 and data[0x400:0x404] == b"\x10\x20\xf5\xf2":
+        return (
+            "Unsupported filesystem detected (F2FS). IronRoot currently extracts SquashFS v3/v4, "
+            "JFFS2, CPIO, gzip/LZMA/XZ/BZ2/Zstd streams, and standard D-Link SHRS containers."
+        )
+    return None
+
+
 def _detect_encrypted_firmware(data: bytes) -> Optional[str]:
     """Identify known encrypted vendor containers or uniformly high-entropy blobs."""
     if data.startswith(_SHRS_MAGIC):
@@ -1798,6 +1819,9 @@ class PythonStaticExtractor:
         sanitize_extracted_tree(output_dir)
 
         if _count_regular_files(output_dir) == 0:
+            unsup_msg = _detect_unsupported_filesystem(data)
+            if unsup_msg is not None:
+                raise UnsupportedFirmwareError(unsup_msg)
             enc_msg = _detect_encrypted_firmware(data)
             if enc_msg is not None:
                 raise UnsupportedFirmwareError(enc_msg)

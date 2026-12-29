@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import re
+from collections import Counter
 from pathlib import Path
 
 from elftools.common.exceptions import ELFError
@@ -85,14 +87,30 @@ class BinaryAnalysisScanner:
 
                 symbols: set[str] = set()
                 has_sym_section = False
+                has_upx = False
                 for sec in elf.iter_sections():
+                    if sec.name in ("UPX0", "UPX1"):
+                        has_upx = True
                     if sec.name in (".dynsym", ".symtab"):
                         has_sym_section = True
                         for sym in sec.iter_symbols():
                             if sym.name:
                                 symbols.add(sym.name)
+                fh.seek(0)
+                sample = fh.read(1024 * 1024)
+                file_size = fh.seek(0, 2)
+                if not has_upx and b"UPX!" in sample[:65536]:
+                    has_upx = True
         except (ELFError, OSError, ValueError):
             return []
+
+        entropy = 0.0
+        if file_size >= 4096 and sample:
+            counts = Counter(sample)
+            total = float(len(sample))
+            for count in counts.values():
+                p = count / total
+                entropy -= p * math.log2(p)
 
         missing: list[str] = []
         no_nx = (not has_gnu_stack) or stack_exec
@@ -153,6 +171,30 @@ class BinaryAnalysisScanner:
                         "Audit call sites of unsafe C functions and replace them with bounds-checked "
                         "alternatives (snprintf, strncpy/strlcpy, fgets) and parameterized exec APIs "
                         "instead of system()/popen()."
+                    ),
+                )
+            )
+
+        if has_upx or entropy >= 7.2:
+            packer_note = ", UPX packer marker" if has_upx else ""
+            results.append(
+                Finding(
+                    finding_id=_make_finding_id(scan_id, "packed_or_high_entropy", rel_path),
+                    scan_id=scan_id,
+                    category="binary_analysis",
+                    severity="low",
+                    confidence="low",
+                    priority="P4",
+                    evidence=(
+                        f"{rel_path} ({arch}, {bits} {endian}): high-entropy or packed ELF binary "
+                        f"(entropy={entropy:.2f}/8.00{packer_note}); static string and symbol analysis "
+                        "may have reduced visibility — manual review recommended."
+                    ),
+                    status="requires_review",
+                    remediation=(
+                        "Inspect whether this binary is UPX-packed, compressed, or obfuscated; "
+                        "unpack statically in an isolated environment if needed before completing "
+                        "string, symbol, and CVE review."
                     ),
                 )
             )

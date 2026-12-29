@@ -994,3 +994,267 @@ def test_live_docker_firmware_extraction_integration(tmp_path: Path) -> None:
     assert any(p.name == "busybox" for p in shrs_files)
     for f in shrs_files:
         assert (stat.S_IMODE(f.lstat().st_mode) & 0o111) == 0
+
+
+# ---------------------------------------------------------------------------
+# 6. Demo-Readiness Edge-Case & Reproducibility Tests
+# ---------------------------------------------------------------------------
+
+
+def test_high_entropy_legitimately_compressed_firmware_not_false_flagged(tmp_path: Path) -> None:
+    """Legitimately compressed firmware with high-entropy media blobs must extract cleanly."""
+    import lzma
+    from backend.extractor import PythonStaticExtractor, _sample_shannon_entropy
+
+    def _cpio_entry(name: str, payload: bytes, mode: int = 0o100644) -> bytes:
+        name_b = name.encode("utf-8") + b"\x00"
+        hdr = (
+            f"070701"
+            f"{1:08x}{mode:08x}{0:08x}{0:08x}"
+            f"{1:08x}{0:08x}{len(payload):08x}"
+            f"{0:08x}{0:08x}{0:08x}{0:08x}"
+            f"{len(name_b):08x}{0:08x}"
+        ).encode("ascii")
+        chunk = hdr + name_b
+        chunk += b"\x00" * ((4 - len(chunk) % 4) % 4)
+        chunk += payload
+        chunk += b"\x00" * ((4 - len(chunk) % 4) % 4)
+        return chunk
+
+    cpio_blob = (
+        _cpio_entry("etc/router.conf", b"hostname=demo\n")
+        + _cpio_entry("bin/app", b"\x7fELF" + b"\x00" * 124, mode=0o100755)
+        + _cpio_entry("TRAILER!!!", b"", mode=0o000000)
+    )
+    lzma_blob = lzma.compress(cpio_blob, format=lzma.FORMAT_ALONE)
+    fw_bytes = lzma_blob + os.urandom(200 * 1024)
+    assert _sample_shannon_entropy(fw_bytes) >= 7.95
+
+    fw_path = tmp_path / "compressed_media.bin"
+    fw_path.write_bytes(fw_bytes)
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "db.sqlite",
+        uploads_dir=tmp_path / "data" / "uploads",
+        extracted_dir=tmp_path / "data" / "extracted",
+        extractor_mode="python_static",
+    )
+    res = PythonStaticExtractor().extract(fw_path, tmp_path / "out_compressed", settings)
+    names = {p.name for p in res.extracted_dir.rglob("*") if p.is_file()}
+    assert "router.conf" in names
+    assert "app" in names
+
+
+def test_unsupported_ubifs_and_ext4_reported_clearly_not_encrypted(tmp_path: Path) -> None:
+    """UBIFS and ext2/ext3/ext4 images must report unsupported filesystem, never encrypted."""
+    from backend.extractor import PythonStaticExtractor, UnsupportedFirmwareError
+
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "db.sqlite",
+        uploads_dir=tmp_path / "data" / "uploads",
+        extracted_dir=tmp_path / "data" / "extracted",
+        extractor_mode="python_static",
+    )
+
+    ubifs_path = tmp_path / "modern_ubifs.bin"
+    ubifs_path.write_bytes(b"\x31\x18\x10\x06" + os.urandom(131072))
+    with pytest.raises(UnsupportedFirmwareError) as exc_ubi:
+        PythonStaticExtractor().extract(ubifs_path, tmp_path / "out_ubi", settings)
+    assert "UBIFS" in str(exc_ubi.value)
+    assert "encrypted" not in str(exc_ubi.value).lower()
+
+    ext4_buf = bytearray(os.urandom(131072))
+    ext4_buf[0x438:0x43A] = b"\x53\xef"
+    ext4_path = tmp_path / "modern_ext4.img"
+    ext4_path.write_bytes(bytes(ext4_buf))
+    with pytest.raises(UnsupportedFirmwareError) as exc_ext:
+        PythonStaticExtractor().extract(ext4_path, tmp_path / "out_ext", settings)
+    assert "ext2/ext3/ext4" in str(exc_ext.value)
+    assert "encrypted" not in str(exc_ext.value).lower()
+
+
+def test_raw_firmware_path_traversal_and_gzip_bomb_blocked(tmp_path: Path) -> None:
+    """Raw CPIO traversal entries cannot escape output_dir, and gzip bombs are bounded."""
+    import gzip
+    import stat
+    from backend.extractor import ExtractionError, PythonStaticExtractor, UnsupportedFirmwareError
+
+    def _cpio_entry(name: str, payload: bytes, mode: int = 0o100644) -> bytes:
+        name_b = name.encode("utf-8") + b"\x00"
+        hdr = (
+            f"070701"
+            f"{1:08x}{mode:08x}{0:08x}{0:08x}"
+            f"{1:08x}{0:08x}{len(payload):08x}"
+            f"{0:08x}{0:08x}{0:08x}{0:08x}"
+            f"{len(name_b):08x}{0:08x}"
+        ).encode("ascii")
+        chunk = hdr + name_b
+        chunk += b"\x00" * ((4 - len(chunk) % 4) % 4)
+        chunk += payload
+        chunk += b"\x00" * ((4 - len(chunk) % 4) % 4)
+        return chunk
+
+    cpio_traversal = (
+        _cpio_entry("../../escaped.txt", b"pwned\n")
+        + _cpio_entry("etc/ok.conf", b"ok=1\n", mode=0o100755)
+        + _cpio_entry("TRAILER!!!", b"", mode=0o000000)
+    )
+    nested_parent = tmp_path / "sandbox" / "inner"
+    nested_parent.mkdir(parents=True)
+    out_dir = nested_parent / "extracted"
+    fw_path = tmp_path / "traversal.bin"
+    fw_path.write_bytes(cpio_traversal)
+
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "db.sqlite",
+        uploads_dir=tmp_path / "data" / "uploads",
+        extracted_dir=tmp_path / "data" / "extracted",
+        extractor_mode="python_static",
+    )
+    PythonStaticExtractor().extract(fw_path, out_dir, settings)
+    assert not (tmp_path / "sandbox" / "escaped.txt").exists()
+    assert not (nested_parent / "escaped.txt").exists()
+    ok_files = [p for p in out_dir.rglob("ok.conf") if p.is_file()]
+    assert len(ok_files) == 1
+    assert (stat.S_IMODE(ok_files[0].lstat().st_mode) & 0o111) == 0
+
+    # Gzip bomb exceeding max_extracted_bytes must be safely bounded/rejected.
+    bomb_bytes = gzip.compress(b"\x00" * (2 * 1024 * 1024))
+    bomb_path = tmp_path / "bomb.bin.gz"
+    bomb_path.write_bytes(bomb_bytes)
+    bomb_settings = Settings(
+        data_dir=tmp_path / "data_bomb",
+        db_path=tmp_path / "data_bomb" / "db.sqlite",
+        uploads_dir=tmp_path / "data_bomb" / "uploads",
+        extracted_dir=tmp_path / "data_bomb" / "extracted",
+        extractor_mode="python_static",
+        max_extracted_bytes=256 * 1024,
+    )
+    out_bomb = tmp_path / "out_bomb"
+    with pytest.raises((UnsupportedFirmwareError, ExtractionError)):
+        PythonStaticExtractor().extract(bomb_path, out_bomb, bomb_settings)
+    total_written = sum(p.stat().st_size for p in out_bomb.rglob("*") if p.is_file()) if out_bomb.exists() else 0
+    assert total_written <= bomb_settings.max_extracted_bytes
+
+
+def test_high_entropy_packed_elf_flagged_for_manual_review(tmp_path: Path) -> None:
+    """High-entropy / UPX-marked ELF binaries must emit a manual-review visibility warning."""
+    import struct
+    from backend.models import InventoryFile
+    from backend.scanners import ScanContext
+    from backend.scanners.binary_analysis import BinaryAnalysisScanner
+
+    # Minimal valid ELF64 little-endian x86_64 header + UPX! marker + high-entropy payload.
+    ehdr = bytearray(64)
+    ehdr[0:4] = b"\x7fELF"
+    ehdr[4] = 2  # ELFCLASS64
+    ehdr[5] = 1  # ELFDATA2LSB
+    ehdr[6] = 1  # EV_CURRENT
+    struct.pack_into("<HHI", ehdr, 16, 2, 62, 1)  # ET_EXEC, EM_X86_64, EV_CURRENT
+    struct.pack_into("<Q", ehdr, 24, 0x401000)
+    struct.pack_into("<HHHHHH", ehdr, 52, 64, 0, 0, 0, 0, 0)
+    blob = bytes(ehdr) + b"UPX!" + os.urandom(16384)
+
+    bin_path = tmp_path / "packed_bin"
+    bin_path.write_bytes(blob)
+    ctx = ScanContext(
+        scan_id="pack-test",
+        firmware_path=bin_path,
+        extracted_dir=tmp_path,
+        inventory=[InventoryFile(relative_path="packed_bin", file_type="binary", size=len(blob), sha256="a" * 64)],
+        settings=Settings(
+            data_dir=tmp_path / "data",
+            db_path=tmp_path / "data" / "db.sqlite",
+            uploads_dir=tmp_path / "data" / "uploads",
+            extracted_dir=tmp_path / "data" / "extracted",
+        ),
+    )
+    findings = BinaryAnalysisScanner().run(ctx)
+    packed_hits = [f for f in findings if "high-entropy or packed ELF binary" in f.evidence]
+    assert len(packed_hits) == 1
+    assert packed_hits[0].status == "requires_review"
+    assert "UPX packer marker" in packed_hits[0].evidence
+    assert "reduced visibility" in packed_hits[0].evidence
+
+
+def test_pipeline_reproducibility_deterministic(tmp_path: Path) -> None:
+    """Running the full pipeline twice on identical firmware yields identical findings."""
+    import hashlib
+    import struct
+    from backend.database.db import init_db
+    from backend.database.repository import create_scan, get_scan, list_findings
+    from backend.pipeline import run_pipeline
+
+    def _cpio_entry(name: str, payload: bytes, mode: int = 0o100644) -> bytes:
+        name_b = name.encode("utf-8") + b"\x00"
+        hdr = (
+            f"070701"
+            f"{1:08x}{mode:08x}{0:08x}{0:08x}"
+            f"{1:08x}{0:08x}{len(payload):08x}"
+            f"{0:08x}{0:08x}{0:08x}{0:08x}"
+            f"{len(name_b):08x}{0:08x}"
+        ).encode("ascii")
+        chunk = hdr + name_b
+        chunk += b"\x00" * ((4 - len(chunk) % 4) % 4)
+        chunk += payload
+        chunk += b"\x00" * ((4 - len(chunk) % 4) % 4)
+        return chunk
+
+    def _make_elf(extra: bytes) -> bytes:
+        ehdr = bytearray(64)
+        ehdr[0:4] = b"\x7fELF"
+        ehdr[4] = 2
+        ehdr[5] = 1
+        ehdr[6] = 1
+        struct.pack_into("<HHI", ehdr, 16, 2, 62, 1)
+        struct.pack_into("<Q", ehdr, 24, 0x401000)
+        struct.pack_into("<HHHHHH", ehdr, 52, 64, 0, 0, 0, 0, 0)
+        return bytes(ehdr) + extra
+
+    entries = [
+        _cpio_entry("etc/app.conf", b"password=SuperSecretDemo99\ndebug=1\n"),
+        _cpio_entry("etc/init.d/S99dbg", b"#!/bin/sh\ntelnetd -l /bin/sh\n"),
+    ]
+    for i in range(5):
+        entries.append(_cpio_entry(f"bin/svc{i}", _make_elf(b"\x00" * 5000), mode=0o100755))
+    # Outlier binary with distinct high entropy + larger size so Isolation Forest flags consistently.
+    entries.append(_cpio_entry("bin/outlier", _make_elf(b"UPX!" + os.urandom(20000)), mode=0o100755))
+    entries.append(_cpio_entry("TRAILER!!!", b"", mode=0o000000))
+    fw_bytes = b"".join(entries)
+    sha = hashlib.sha256(fw_bytes).hexdigest()
+
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "db.sqlite",
+        uploads_dir=tmp_path / "data" / "uploads",
+        extracted_dir=tmp_path / "data" / "extracted",
+        extractor_mode="python_static",
+        allow_unisolated_fallback=True,
+    )
+    init_db(settings.db_path)
+
+    snapshots = []
+    for sid in ("repro-run-1", "repro-run-2"):
+        up_dir = settings.uploads_dir / sid
+        up_dir.mkdir(parents=True, exist_ok=True)
+        (up_dir / "repro.bin").write_bytes(fw_bytes)
+        create_scan(
+            settings.db_path,
+            scan_id=sid,
+            filename="repro.bin",
+            sha256=sha,
+            file_size=len(fw_bytes),
+            device_info="reproducibility test",
+        )
+        run_pipeline(sid, settings=settings)
+        rec = get_scan(settings.db_path, sid)
+        assert rec is not None and rec.status == "completed"
+        fnds = list_findings(settings.db_path, sid)
+        snapshots.append(
+            [(f.category, f.severity, f.confidence, str(f.priority), f.evidence) for f in fnds]
+        )
+
+    assert len(snapshots[0]) > 0
+    assert snapshots[0] == snapshots[1]

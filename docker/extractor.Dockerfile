@@ -26,6 +26,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     g++ \
     zlib1g-dev \
     liblzma-dev \
+    liblz4-dev \
+    libzstd-dev \
     python3 \
     python3-venv \
     python3-pip \
@@ -36,7 +38,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Build sasquatch for non-standard vendor SquashFS images (e.g. Broadcom shsq LZMA).
 RUN git clone --depth 1 https://github.com/onekey-sec/sasquatch.git /tmp/sasquatch \
-    && cd /tmp/sasquatch && ./build.sh \
+    && make -C /tmp/sasquatch/squashfs-tools -j"$(nproc)" \
+    && make -C /tmp/sasquatch/squashfs-tools install INSTALL_DIR=/usr/local/bin \
     && rm -rf /tmp/sasquatch
 
 # Install jefferson (JFFS2 extractor) into an isolated venv.
