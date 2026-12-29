@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+export HOME=/tmp
+export TMPDIR=/tmp
+
 if [[ $# -ne 2 ]]; then
   echo "Usage: $0 <input_firmware> <output_dir>" >&2
   exit 2
@@ -20,6 +23,30 @@ TARGET_INPUT="$INPUT_FILE"
 if [[ "$INPUT_FILE" == *.gz ]]; then
   gzip -dc "$INPUT_FILE" > "/tmp/input_decompressed.img"
   TARGET_INPUT="/tmp/input_decompressed.img"
+fi
+
+# Unwrap standard D-Link SHRS firmware containers statically before running Binwalk.
+MAGIC_4="$(head -c 4 "$TARGET_INPUT" 2>/dev/null || true)"
+if [[ "$MAGIC_4" == "SHRS" ]]; then
+  if /opt/ironroot-venv/bin/python - "$TARGET_INPUT" "/tmp/input_shrs_unwrapped.bin" <<'PYEOF'
+import sys
+from pathlib import Path
+from backend.config import get_settings
+from backend.extractor import _unwrap_dlink_shrs
+
+src = Path(sys.argv[1])
+dst = Path(sys.argv[2])
+data = src.read_bytes()
+max_out = min(max(64 * 1024 * 1024, 512 * 1024 * 1024), get_settings().max_extracted_bytes)
+unwrapped = _unwrap_dlink_shrs(data, max_out)
+if unwrapped:
+    dst.write_bytes(unwrapped)
+    raise SystemExit(0)
+raise SystemExit(1)
+PYEOF
+  then
+    TARGET_INPUT="/tmp/input_shrs_unwrapped.bin"
+  fi
 fi
 
 # Run Binwalk recursive extraction without executing any firmware artifacts.
@@ -58,6 +85,19 @@ extract_leftovers() {
 }
 
 extract_leftovers
+
+# Fallback inside the same hardened container when Binwalk yields zero regular files
+# (e.g., nested LZMA-Alone kernel+CPIO images).
+if [[ -z "$(find "$OUTPUT_DIR" -type f -print -quit 2>/dev/null || true)" ]]; then
+  /opt/ironroot-venv/bin/python - "$TARGET_INPUT" "$OUTPUT_DIR" <<'PYEOF' || true
+import sys
+from pathlib import Path
+from backend.config import get_settings
+from backend.extractor import PythonStaticExtractor
+
+PythonStaticExtractor().extract(Path(sys.argv[1]), Path(sys.argv[2]), get_settings())
+PYEOF
+fi
 
 # Harden extracted tree: remove device nodes/FIFOs/sockets, strip all execute bits from files.
 find "$OUTPUT_DIR" \( -type p -o -type s -o -type b -o -type c \) -delete 2>/dev/null || true

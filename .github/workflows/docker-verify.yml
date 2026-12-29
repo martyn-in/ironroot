@@ -1,0 +1,43 @@
+name: Docker Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  docker-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest httpx
+
+      - name: Build hardened Docker extractor image
+        run: |
+          docker build -f docker/extractor.Dockerfile -t ironroot-extractor:latest .
+
+      - name: Verify default unprivileged UID (10001)
+        run: |
+          docker run --rm --entrypoint id ironroot-extractor:latest | grep -q "uid=10001"
+          docker run --rm --entrypoint id ironroot-extractor:latest
+
+      - name: Verify full test suite including live Docker tests (0 skipped)
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. pytest backend/tests -v | tee /tmp/pytest_output.txt
+          if grep -Eq "[1-9][0-9]* skipped" /tmp/pytest_output.txt; then
+            echo "ERROR: Expected 0 skipped tests in Docker-enabled CI."
+            exit 1
+          fi

@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+export HOME=/tmp
+export TMPDIR=/tmp
+
 if [[ $# -ne 2 ]]; then
   echo "Usage: $0 <input_archive> <output_dir>" >&2
   exit 2

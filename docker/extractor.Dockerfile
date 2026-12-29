@@ -20,6 +20,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libmagic1 \
     git \
     make \
+    ca-certificates \
+    wget \
+    patch \
+    g++ \
     zlib1g-dev \
     liblzma-dev \
     python3 \
@@ -40,11 +44,12 @@ RUN python3 -m venv /opt/jefferson-venv \
     && /opt/jefferson-venv/bin/pip install --no-cache-dir jefferson \
     && ln -s /opt/jefferson-venv/bin/jefferson /usr/local/bin/jefferson
 
-# Install isolated Python archive preprocessing dependencies (rarfile, py7zr, lz4, lzallright, zstandard).
+# Install isolated Python archive preprocessing dependencies (rarfile, py7zr, pycryptodomex, lz4, lzallright, zstandard).
 RUN python3 -m venv /opt/ironroot-venv \
     && /opt/ironroot-venv/bin/pip install --no-cache-dir \
         "rarfile>=4.5" \
         "py7zr>=1.1.0" \
+        "pycryptodomex>=3.20.0" \
         "lz4>=4.0.0" \
         "lzallright>=0.2.0" \
         "zstandard>=0.23.0"

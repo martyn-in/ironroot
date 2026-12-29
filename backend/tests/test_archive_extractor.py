@@ -914,3 +914,83 @@ def test_live_docker_archive_preprocessing_integration(tmp_path: Path) -> None:
     res = DockerArchivePreprocessor().preprocess(zpath, tmp_path / "stage", settings, detected_format="zip")
     assert res.isolation_mode == "docker_isolated"
     assert len(res.candidates) == 1
+
+
+@pytest.mark.skipif(
+    not DockerBinwalkExtractor.is_available("ironroot-extractor:latest"),
+    reason="Docker daemon or ironroot-extractor:latest image not available on this host",
+)
+def test_live_docker_firmware_extraction_integration(tmp_path: Path) -> None:
+    import lzma
+    import stat
+    import struct
+    from Cryptodome.Cipher import AES
+
+    def _cpio_entry(name: str, payload: bytes, mode: int = 0o100644) -> bytes:
+        name_b = name.encode("utf-8") + b"\x00"
+        hdr = (
+            f"070701"
+            f"{1:08x}{mode:08x}{0:08x}{0:08x}"
+            f"{1:08x}{0:08x}{len(payload):08x}"
+            f"{0:08x}{0:08x}{0:08x}{0:08x}"
+            f"{len(name_b):08x}{0:08x}"
+        ).encode("ascii")
+        chunk = hdr + name_b
+        chunk += b"\x00" * ((4 - len(chunk) % 4) % 4)
+        chunk += payload
+        chunk += b"\x00" * ((4 - len(chunk) % 4) % 4)
+        return chunk
+
+    cpio_blob = (
+        _cpio_entry("etc/passwd", b"root:x:0:0:root:/root:/bin/sh\n")
+        + _cpio_entry("bin/busybox", b"\x7fELF" + b"\x00" * 124, mode=0o100755)
+        + _cpio_entry("TRAILER!!!", b"", mode=0o000000)
+    )
+
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "db.sqlite",
+        uploads_dir=tmp_path / "data" / "uploads",
+        extracted_dir=tmp_path / "data" / "extracted",
+        extractor_mode="docker",
+    )
+
+    # 1. Plain CPIO firmware image inside hardened Docker container.
+    cpio_path = tmp_path / "plain_cpio.bin"
+    cpio_path.write_bytes(cpio_blob)
+    out_cpio = tmp_path / "out_cpio"
+    res_cpio = DockerBinwalkExtractor().extract(cpio_path, out_cpio, settings)
+    assert res_cpio.isolation_mode == "docker_isolated"
+    cpio_files = [p for p in out_cpio.rglob("*") if p.is_file()]
+    assert len(cpio_files) >= 2
+    assert any(p.name == "passwd" for p in cpio_files)
+    assert any(p.name == "busybox" for p in cpio_files)
+    for f in cpio_files:
+        assert (stat.S_IMODE(f.lstat().st_mode) & 0o111) == 0
+
+    # 2. D-Link SHRS-wrapped uImage + LZMA-Alone CPIO firmware image inside hardened Docker container.
+    lzma_blob = lzma.compress(cpio_blob, format=lzma.FORMAT_ALONE)
+    uimage_hdr = bytearray(0xA0)
+    uimage_hdr[0:4] = b"\x27\x05\x19\x56"
+    uimage_hdr[32:50] = b"Linux Kernel Image"
+    uimage_hdr[64:71] = b"DIR-882"
+    inner_fw = bytes(uimage_hdr) + lzma_blob
+    pad_len = (16 - (len(inner_fw) % 16)) % 16
+    key = bytes.fromhex("c05fbf1936c99429ce2a0781f08d6ad8")
+    iv = bytes.fromhex("67c6697351ff4aec29cdbaabf2fbe346")
+    ct = AES.new(key, AES.MODE_CBC, iv).encrypt(inner_fw + (b"\x00" * pad_len))
+    shrs_hdr = bytearray(0x6DC)
+    shrs_hdr[0:4] = b"SHRS"
+    struct.pack_into(">II", shrs_hdr, 4, len(inner_fw), len(ct))
+    shrs_hdr[0x0C:0x1C] = iv
+    shrs_path = tmp_path / "shrs_fw.bin"
+    shrs_path.write_bytes(bytes(shrs_hdr) + ct)
+
+    out_shrs = tmp_path / "out_shrs"
+    res_shrs = DockerBinwalkExtractor().extract(shrs_path, out_shrs, settings)
+    assert res_shrs.isolation_mode == "docker_isolated"
+    shrs_files = [p for p in out_shrs.rglob("*") if p.is_file()]
+    assert any(p.name == "passwd" for p in shrs_files)
+    assert any(p.name == "busybox" for p in shrs_files)
+    for f in shrs_files:
+        assert (stat.S_IMODE(f.lstat().st_mode) & 0o111) == 0
