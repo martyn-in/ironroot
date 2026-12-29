@@ -130,6 +130,7 @@ _UBOOT_MAGIC = b"\x27\x05\x19\x56"
 _FDT_MAGIC = b"\xd0\x0d\xfe\xed"
 _TRX_MAGIC = b"HDR0"
 _NETGEAR_CHK_MAGIC = b"\x2a\x23\x24\x5e"
+_SHRS_MAGIC = b"SHRS"
 _NON_FW_FILE_MAGICS = (
     b"MZ",
     b"%PDF-",
@@ -1537,6 +1538,8 @@ def _inspect_firmware_blob(blob: bytes, filename_low: str) -> Optional[tuple[str
         return "trx_firmware", "Broadcom TRX firmware header"
     if blob.startswith(_NETGEAR_CHK_MAGIC):
         return "netgear_chk", "Netgear CHK firmware header"
+    if blob.startswith(_SHRS_MAGIC) and len(blob) >= 0x6DC + 32:
+        return "dlink_shrs", "D-Link SHRS firmware container header"
 
     if filename_low.endswith(".img") and len(blob) >= 512 and blob[510:512] == b"\x55\xaa":
         return "disk_image", "Disk image MBR/GPT boot sector signature"

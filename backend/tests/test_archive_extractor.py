@@ -646,6 +646,80 @@ def test_encrypted_shrs_and_high_entropy_firmware_reported_clearly(tmp_path: Pat
     assert "encrypted or obfuscated" in msg2
 
 
+def test_dlink_shrs_unpack_and_extract_end_to_end(tmp_path: Path) -> None:
+    """Unpack standard D-Link SHRS containers (AES-128-CBC at 0x6DC) and discover in ZIP."""
+    import lzma
+    import struct
+    from Cryptodome.Cipher import AES
+    from backend.archive_extractor import preprocess_archive_in_process
+    from backend.extractor import PythonStaticExtractor
+
+    def _cpio_entry(name: str, payload: bytes, mode: int = 0o100644) -> bytes:
+        name_b = name.encode("utf-8") + b"\x00"
+        hdr = (
+            f"070701"
+            f"{1:08x}{mode:08x}{0:08x}{0:08x}"
+            f"{1:08x}{0:08x}{len(payload):08x}"
+            f"{0:08x}{0:08x}{0:08x}{0:08x}"
+            f"{len(name_b):08x}{0:08x}"
+        ).encode("ascii")
+        chunk = hdr + name_b
+        chunk += b"\x00" * ((4 - len(chunk) % 4) % 4)
+        chunk += payload
+        chunk += b"\x00" * ((4 - len(chunk) % 4) % 4)
+        return chunk
+
+    cpio_blob = (
+        _cpio_entry("etc/passwd", b"root:x:0:0:root:/root:/bin/sh\n")
+        + _cpio_entry("bin/busybox", b"\x7fELF" + b"\x00" * 124, mode=0o100755)
+        + _cpio_entry("TRAILER!!!", b"", mode=0o000000)
+    )
+    lzma_blob = lzma.compress(cpio_blob, format=lzma.FORMAT_ALONE)
+
+    uimage_hdr = bytearray(0xA0)
+    uimage_hdr[0:4] = b"\x27\x05\x19\x56"
+    uimage_hdr[32:50] = b"Linux Kernel Image"
+    uimage_hdr[64:71] = b"DIR-882"
+    inner_fw = bytes(uimage_hdr) + lzma_blob
+
+    pad_len = (16 - (len(inner_fw) % 16)) % 16
+    padded_fw = inner_fw + (b"\x00" * pad_len)
+    key = bytes.fromhex("c05fbf1936c99429ce2a0781f08d6ad8")
+    iv = bytes.fromhex("67c6697351ff4aec29cdbaabf2fbe346")
+    ciphertext = AES.new(key, AES.MODE_CBC, iv).encrypt(padded_fw)
+
+    shrs_hdr = bytearray(0x6DC)
+    shrs_hdr[0:4] = b"SHRS"
+    struct.pack_into(">II", shrs_hdr, 4, len(inner_fw), len(ciphertext))
+    shrs_hdr[0x0C:0x1C] = iv
+    shrs_bytes = bytes(shrs_hdr) + ciphertext
+
+    shrs_path = tmp_path / "DIR882A1_FW130B06_synth.bin"
+    shrs_path.write_bytes(shrs_bytes)
+
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "db.sqlite",
+        uploads_dir=tmp_path / "data" / "uploads",
+        extracted_dir=tmp_path / "data" / "extracted",
+        extractor_mode="python_static",
+    )
+    res = PythonStaticExtractor().extract(shrs_path, tmp_path / "out_shrs_ok", settings)
+    assert "dlink_shrs@0x0" in res.filesystems_detected
+    extracted_names = {p.name for p in res.extracted_dir.rglob("*") if p.is_file()}
+    assert "passwd" in extracted_names
+    assert "busybox" in extracted_names
+
+    # Verify archive discovery recognizes SHRS inside a .zip
+    zip_path = tmp_path / "DIR882A1_FW130B06.zip"
+    zip_path.write_bytes(_make_zip([("DIR882A1_FW130B06.bin", shrs_bytes, None, 0)]))
+    arch_res = preprocess_archive_in_process(
+        zip_path, tmp_path / "arch_stage", settings.archive_limits, detected_format="zip"
+    )
+    assert len(arch_res.candidates) == 1
+    assert arch_res.candidates[0].detected_format == "dlink_shrs"
+
+
 def test_isolation_timeout_cleans_output_dir(tmp_path: Path, monkeypatch) -> None:
     arch = tmp_path / "fw.zip"
     arch.write_bytes(_make_zip([("fw.bin", _make_fw_bytes(), None, 0)]))

@@ -17,6 +17,7 @@ dependencies = [
     "zstandard>=0.23.0; python_version < '3.14'",
     "rarfile>=4.5",
     "py7zr>=1.1.0",
+    "pycryptodomex>=3.20.0",
     "vercel-blob>=0.6.6",
 ]
 

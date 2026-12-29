@@ -36,6 +36,14 @@ try:
 except ImportError:
     _zstandard = None  # type: ignore[assignment]
 
+try:
+    from Cryptodome.Cipher import AES as _AES
+except ImportError:
+    try:
+        from Crypto.Cipher import AES as _AES  # type: ignore[no-redef]
+    except ImportError:
+        _AES = None
+
 from backend.config import Settings
 
 _MAX_RECURSION_DEPTH = 2
@@ -1600,13 +1608,110 @@ def _sample_shannon_entropy(data: bytes) -> float:
     return ent
 
 
+_SHRS_MAGIC = b"SHRS"
+_SHRS_KEYS = (bytes.fromhex("c05fbf1936c99429ce2a0781f08d6ad8"),)
+_SHRS_DEFAULT_IV = bytes.fromhex("67c6697351ff4aec29cdbaabf2fbe346")
+_SHRS_DEFAULT_OFFSETS = (0x6DC, 0x714)
+_SHRS_PROBE_SQFS_MAGICS = (b"hsqs", b"sqsh", b"shsq", b"qshs", b"sqlz", b"hsqt")
+_SHRS_PROBE_CPIO_MAGICS = (b"070701", b"070702", b"070707")
+_SHRS_PROBE_PREFIXES = (
+    b"\x27\x05\x19\x56",  # U-Boot uImage
+    b"\xd0\x0d\xfe\xed",  # FDT / FIT image
+    b"HDR0",  # Broadcom TRX
+    b"*#$^",  # Netgear CHK
+    b"\x1f\x8b\x08",  # gzip
+    b"\xfd7zXZ\x00",  # xz
+)
+
+
+def _looks_like_decrypted_firmware(probe: bytes, max_output: int) -> bool:
+    """Return True when a decrypted SHRS prefix matches known firmware/archive signatures."""
+    if not probe:
+        return False
+    if probe.startswith(_SHRS_PROBE_PREFIXES):
+        return True
+    if b"Linux Kernel Image" in probe[:128]:
+        return True
+    if any(m in probe for m in _SHRS_PROBE_SQFS_MAGICS):
+        return True
+    if any(m in probe for m in _SHRS_PROBE_CPIO_MAGICS):
+        return True
+    pos = 0
+    while True:
+        idx = probe.find(b"\x5d\x00\x00", pos)
+        if idx == -1:
+            break
+        if _is_valid_lzma_alone_header(probe, idx, max_output):
+            return True
+        pos = idx + 1
+    return False
+
+
+def _unwrap_dlink_shrs(data: bytes, max_output: int) -> Optional[bytes]:
+    """Statically unwrap standard D-Link SHRS firmware containers via AES-128-CBC."""
+    if _AES is None or not data.startswith(_SHRS_MAGIC):
+        return None
+    if len(data) < 0x6DC + 32 or max_output <= 0:
+        return None
+
+    declared_a, declared_b = struct.unpack_from(">II", data, 4)
+    raw_offsets: list[int] = [0x6DC]
+    for declared_len in (declared_a, declared_b):
+        if 0 < declared_len < len(data):
+            inferred = len(data) - declared_len
+            if 0x100 <= inferred <= 0x2000:
+                raw_offsets.append(inferred)
+    raw_offsets.extend(_SHRS_DEFAULT_OFFSETS)
+    candidate_offsets: list[int] = []
+    for off in raw_offsets:
+        if off not in candidate_offsets and off + 32 <= len(data):
+            candidate_offsets.append(off)
+
+    header_iv = data[0x0C:0x1C]
+    candidate_ivs: list[bytes] = []
+    if len(header_iv) == 16 and any(header_iv):
+        candidate_ivs.append(header_iv)
+    if _SHRS_DEFAULT_IV not in candidate_ivs:
+        candidate_ivs.append(_SHRS_DEFAULT_IV)
+
+    for offset in candidate_offsets:
+        ct = data[offset:]
+        if len(ct) < 32:
+            continue
+        probe_len = min(len(ct) - (len(ct) % 16), 4096)
+        if probe_len < 16:
+            continue
+        for key in _SHRS_KEYS:
+            for iv in candidate_ivs:
+                try:
+                    probe = _AES.new(key, _AES.MODE_CBC, iv).decrypt(ct[:probe_len])
+                except Exception:
+                    continue
+                if not _looks_like_decrypted_firmware(probe, max_output):
+                    continue
+                usable_len = min(len(ct), max_output)
+                usable_len -= usable_len % 16
+                if usable_len < 16:
+                    continue
+                try:
+                    dec = _AES.new(key, _AES.MODE_CBC, iv).decrypt(ct[:usable_len])
+                except Exception:
+                    continue
+                for declared_len in (declared_a, declared_b):
+                    if len(dec) - 64 <= declared_len <= len(dec):
+                        dec = dec[:declared_len]
+                        break
+                return dec
+    return None
+
+
 def _detect_encrypted_firmware(data: bytes) -> Optional[str]:
     """Identify known encrypted vendor containers or uniformly high-entropy blobs."""
-    if data.startswith(b"SHRS"):
+    if data.startswith(_SHRS_MAGIC):
         return (
-            "Encrypted firmware detected (D-Link SHRS container). IronRoot performs static analysis "
-            "on unencrypted firmware images and does not break vendor encryption. Upload an "
-            "unencrypted build (for example, DIR-882 FW1.02B02, OpenWrt, IoTGoat, or DVRF)."
+            "Encrypted firmware detected (unrecognized or non-standard D-Link SHRS container). "
+            "IronRoot unpacked standard public SHRS parameters but this image did not match a "
+            "supported key/offset layout. Upload an unencrypted or standard SHRS build."
         )
     if data.startswith(b"encrpted_img"):
         return (
@@ -1651,6 +1756,15 @@ class PythonStaticExtractor:
             max_out = min(_MAX_DECOMPRESSED_STREAM_BYTES, budget.remaining_bytes())
             decompressed = _decompress_gzip_bounded(data, max_out)
             if decompressed:
+                if decompressed.startswith(_SHRS_MAGIC):
+                    shrs_cap = min(max(_MAX_DECOMPRESSED_STREAM_BYTES, 64 * 1024 * 1024), budget.remaining_bytes())
+                    unwrapped = _unwrap_dlink_shrs(decompressed, shrs_cap)
+                    if unwrapped:
+                        decompressed = unwrapped
+                        filesystems.append("dlink_shrs@0x0")
+                        warnings.append(
+                            "Unpacked D-Link SHRS firmware container statically before filesystem extraction."
+                        )
                 gz_dest = output_dir / "gzip_root"
                 gz_count = self._scan_blob(decompressed, gz_dest, budget, filesystems, depth=0)
                 if gz_count == 0:
@@ -1659,6 +1773,22 @@ class PythonStaticExtractor:
                         filesystems.append("gzip+tar@0x0")
                 if gz_count == 0:
                     shutil.rmtree(gz_dest, ignore_errors=True)
+                    self._scan_blob(data, output_dir, budget, filesystems, depth=0)
+            else:
+                self._scan_blob(data, output_dir, budget, filesystems, depth=0)
+        elif data.startswith(_SHRS_MAGIC):
+            max_out = min(max(_MAX_DECOMPRESSED_STREAM_BYTES, 64 * 1024 * 1024), budget.remaining_bytes())
+            unwrapped = _unwrap_dlink_shrs(data, max_out)
+            if unwrapped:
+                shrs_dest = output_dir / "shrs_root"
+                shrs_count = self._scan_blob(unwrapped, shrs_dest, budget, filesystems, depth=0)
+                if shrs_count > 0:
+                    filesystems.insert(0, "dlink_shrs@0x0")
+                    warnings.append(
+                        "Unpacked D-Link SHRS firmware container statically before filesystem extraction."
+                    )
+                else:
+                    shutil.rmtree(shrs_dest, ignore_errors=True)
                     self._scan_blob(data, output_dir, budget, filesystems, depth=0)
             else:
                 self._scan_blob(data, output_dir, budget, filesystems, depth=0)
