@@ -1577,6 +1577,53 @@ def _bounded_decompress_stream(
     return out
 
 
+def _sample_shannon_entropy(data: bytes) -> float:
+    """Compute Shannon entropy (0..8) over up to three 64 KiB slices (start/middle/end)."""
+    n = len(data)
+    if n == 0:
+        return 0.0
+    slice_len = 64 * 1024
+    if n <= slice_len * 3:
+        sample = data
+    else:
+        mid = max(0, (n - slice_len) // 2)
+        sample = data[:slice_len] + data[mid : mid + slice_len] + data[n - slice_len :]
+    counts = [0] * 256
+    for b in sample:
+        counts[b] += 1
+    total = float(len(sample))
+    ent = 0.0
+    for c in counts:
+        if c:
+            p = c / total
+            ent -= p * math.log2(p)
+    return ent
+
+
+def _detect_encrypted_firmware(data: bytes) -> Optional[str]:
+    """Identify known encrypted vendor containers or uniformly high-entropy blobs."""
+    if data.startswith(b"SHRS"):
+        return (
+            "Encrypted firmware detected (D-Link SHRS container). IronRoot performs static analysis "
+            "on unencrypted firmware images and does not break vendor encryption. Upload an "
+            "unencrypted build (for example, DIR-882 FW1.02B02, OpenWrt, IoTGoat, or DVRF)."
+        )
+    if data.startswith(b"encrpted_img"):
+        return (
+            "Encrypted firmware detected (proprietary vendor encrypted image). IronRoot performs "
+            "static analysis on unencrypted firmware images and does not break vendor encryption."
+        )
+    if len(data) >= 65_536:
+        ent = _sample_shannon_entropy(data)
+        if ent >= 7.95:
+            return (
+                f"Firmware image appears encrypted or obfuscated (Shannon entropy {ent:.2f}/8.00, "
+                "no plaintext filesystem or standard compression headers found). IronRoot performs "
+                "static analysis on unencrypted firmware images and does not break vendor encryption."
+            )
+    return None
+
+
 class PythonStaticExtractor:
     """Pure-Python static extractor supporting SquashFS v4, JFFS2 (LE/BE), and CPIO."""
 
@@ -1621,6 +1668,9 @@ class PythonStaticExtractor:
         sanitize_extracted_tree(output_dir)
 
         if _count_regular_files(output_dir) == 0:
+            enc_msg = _detect_encrypted_firmware(data)
+            if enc_msg is not None:
+                raise UnsupportedFirmwareError(enc_msg)
             raise UnsupportedFirmwareError(
                 "Unsupported firmware format: no SquashFS, JFFS2, CPIO, or extractable archive found."
             )

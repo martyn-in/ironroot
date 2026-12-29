@@ -617,6 +617,35 @@ def test_nested_lzma_uimage_initramfs_cpio_extraction(tmp_path: Path) -> None:
     assert any(fs.startswith("cpio@") for fs in res.filesystems_detected)
 
 
+def test_encrypted_shrs_and_high_entropy_firmware_reported_clearly(tmp_path: Path) -> None:
+    """Detect D-Link SHRS containers and high-entropy encrypted blobs with clear explanations."""
+    from backend.extractor import PythonStaticExtractor, UnsupportedFirmwareError
+
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "db.sqlite",
+        uploads_dir=tmp_path / "data" / "uploads",
+        extracted_dir=tmp_path / "data" / "extracted",
+        extractor_mode="python_static",
+    )
+
+    shrs_fw = tmp_path / "DIR882A1_FW130B06_synth.bin"
+    shrs_fw.write_bytes(b"SHRS" + os.urandom(131072))
+    with pytest.raises(UnsupportedFirmwareError) as exc1:
+        PythonStaticExtractor().extract(shrs_fw, tmp_path / "out_shrs", settings)
+    msg1 = str(exc1.value)
+    assert "D-Link SHRS" in msg1
+    assert "Encrypted firmware detected" in msg1
+
+    rand_fw = tmp_path / "unknown_encrypted.bin"
+    rand_fw.write_bytes(os.urandom(131072))
+    with pytest.raises(UnsupportedFirmwareError) as exc2:
+        PythonStaticExtractor().extract(rand_fw, tmp_path / "out_rand", settings)
+    msg2 = str(exc2.value)
+    assert "Shannon entropy" in msg2
+    assert "encrypted or obfuscated" in msg2
+
+
 def test_isolation_timeout_cleans_output_dir(tmp_path: Path, monkeypatch) -> None:
     arch = tmp_path / "fw.zip"
     arch.write_bytes(_make_zip([("fw.bin", _make_fw_bytes(), None, 0)]))

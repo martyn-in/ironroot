@@ -493,14 +493,20 @@ def run_pipeline(scan_id: str, settings: Optional[Settings] = None) -> None:
         )
     except UnsupportedFirmwareError as exc:
         duration = round(time.monotonic() - t0, 3)
+        err_msg = _sanitize_error_message(str(exc), cfg)
+        stage_msg = (
+            "Encrypted firmware detected (unsupported for static extraction)"
+            if "encrypted" in err_msg.lower()
+            else "Unsupported firmware format"
+        )
         update_scan(
             cfg.db_path,
             scan_id,
             status="unsupported",
-            error_message=_sanitize_error_message(str(exc), cfg),
+            error_message=err_msg,
             completed_at=utc_now_iso(),
             duration_seconds=duration,
-            stage_message="Unsupported firmware format",
+            stage_message=stage_msg,
         )
     except Exception as exc:
         duration = round(time.monotonic() - t0, 3)
@@ -577,14 +583,20 @@ def run_selected_firmware_pipeline(
         )
     except UnsupportedFirmwareError as exc:
         duration = round(time.monotonic() - t0, 3)
+        err_msg = _sanitize_error_message(str(exc), cfg)
+        stage_msg = (
+            "Encrypted firmware detected (unsupported for static extraction)"
+            if "encrypted" in err_msg.lower()
+            else "Unsupported firmware format"
+        )
         update_scan(
             cfg.db_path,
             scan_id,
             status="unsupported",
-            error_message=_sanitize_error_message(str(exc), cfg),
+            error_message=err_msg,
             completed_at=utc_now_iso(),
             duration_seconds=duration,
-            stage_message="Unsupported firmware format",
+            stage_message=stage_msg,
         )
     except ArchiveError as exc:
         duration = round(time.monotonic() - t0, 3)
