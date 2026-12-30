@@ -89,3 +89,37 @@ rule Indicator_Embedded_Root_Password_Hash
     condition:
         any of them
 }
+
+rule Indicator_IoT_Pairing_Or_Cloud_Credential_Strings
+{
+    meta:
+        description = "IoT pairing, MQTT, cloud secret, or default RTSP credential markers present (indicator requiring review)"
+        severity = "medium"
+        confidence = "low"
+        indicator_type = "iot_credential"
+    strings:
+        $z1 = "zigbee_network_key" ascii nocase
+        $b1 = "ble_ltk" ascii nocase
+        $t1 = "tuya_device_secret" ascii nocase
+        $m1 = "mqtt_password" ascii nocase
+        $r1 = "rtsp://admin:" ascii nocase
+    condition:
+        any of them
+}
+
+rule Indicator_Insecure_OTA_Update_Pattern
+{
+    meta:
+        description = "Insecure OTA firmware flashing pattern without signature or TLS check (indicator requiring review)"
+        severity = "high"
+        confidence = "medium"
+        indicator_type = "insecure_ota"
+    strings:
+        $s1 = "sysupgrade -F" ascii nocase
+        $s2 = "verify_signature=0" ascii nocase
+        $s3 = "verify_signature = false" ascii nocase
+        $s4 = "--no-check-certificate" ascii nocase
+        $fw = "firmware" ascii nocase
+    condition:
+        $s1 or $s2 or $s3 or ($s4 and $fw)
+}

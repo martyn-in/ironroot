@@ -329,12 +329,12 @@ def test_stage8_validation_helpers_and_endpoint(tmp_path: Path, monkeypatch) -> 
         assert "false_positive_rate" not in op
 
         bench = body["benchmark"]
-        assert bench["extraction_attempted"] == 3
-        assert bench["extraction_succeeded"] == 3
+        assert bench["extraction_attempted"] == 4
+        assert bench["extraction_succeeded"] == 4
         assert bench["extraction_success_rate"] == 1.0
         assert bench["true_positive_count"] > 0
         assert isinstance(bench["precision"], float) and bench["precision"] >= 0.8
-        assert bench["controlled_benign_units"] == 3
+        assert bench["controlled_benign_units"] == 4
         assert bench["controlled_fpr"] == 0.0
         assert bench["scan_duration_seconds"] >= 0
         assert set(bench["architectures_verified"]) >= {"ARM", "MIPS", "x64"}
@@ -488,5 +488,5 @@ def test_remediation_checklist_verification_and_priority_reason(tmp_path: Path, 
 
         val = client.get("/api/validation").json()["benchmark"]
         assert val.get("executed_at")
-        assert val.get("benchmark_dataset", {}).get("firmware_cases") == 3
+        assert val.get("benchmark_dataset", {}).get("firmware_cases") == 4
         assert val["ml_validation"].get("ml_limitations")

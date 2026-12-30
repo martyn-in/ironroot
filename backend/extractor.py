@@ -1709,23 +1709,484 @@ def _unwrap_dlink_shrs(data: bytes, max_output: int) -> Optional[bytes]:
     return None
 
 
+_CRAMFS_MAGIC = 0x28CD3D45
+_EXT_MAGIC = 0xEF53
+_EXT4_EXTENTS_FL = 0x80000
+_EXT4_EXTENT_MAGIC = 0xF30A
+_UBIFS_NODE_MAGIC = 0x06101831
+_UBI_EC_MAGIC = b"UBI#"
+_UBI_VID_MAGIC = b"UBI!"
+
+
+def _extract_cramfs_at(
+    data: bytes,
+    offset: int,
+    endian: str,
+    dest_root: Path,
+    budget: SafeWriteBudget,
+) -> int:
+    """Statically extract a CramFS (LE or BE) filesystem image with full bounds checks."""
+    if offset + 76 > len(data):
+        return 0
+    magic, fs_size, _flags, _future, sig = struct.unpack_from(f"{endian}4I16s", data, offset)
+    if magic != _CRAMFS_MAGIC or sig != b"Compressed ROMFS":
+        return 0
+    img_end = offset + min(fs_size, len(data) - offset) if fs_size >= 76 else len(data)
+    if img_end <= offset + 76:
+        return 0
+
+    def _unpack_inode(pos: int) -> tuple[int, int, int, int]:
+        w0, w1, w2 = struct.unpack_from(f"{endian}3I", data, pos)
+        if endian == "<":
+            mode = w0 & 0xFFFF
+            size = w1 & 0xFFFFFF
+            namelen = (w2 & 0x3F) << 2
+            off = ((w2 >> 6) & 0x03FFFFFF) << 2
+        else:
+            mode = (w0 >> 16) & 0xFFFF
+            size = (w1 >> 8) & 0xFFFFFF
+            namelen = ((w2 >> 26) & 0x3F) << 2
+            off = (w2 & 0x03FFFFFF) << 2
+        return mode, size, namelen, off
+
+    root_mode, root_size, _root_nl, root_off = _unpack_inode(offset + 64)
+    if not stat.S_ISDIR(root_mode) or root_off < 76:
+        return 0
+
+    extracted = 0
+    visited_dirs: set[int] = set()
+    stack: list[tuple[str, int, int]] = [("", root_off, root_size)]
+
+    while stack:
+        rel_dir, d_off, d_size = stack.pop()
+        if d_off in visited_dirs or d_size == 0 or offset + d_off >= img_end:
+            continue
+        visited_dirs.add(d_off)
+        cur = offset + d_off
+        end = min(offset + d_off + d_size, img_end)
+
+        while cur + 12 <= end:
+            mode, size, namelen, child_off = _unpack_inode(cur)
+            cur += 12
+            if namelen == 0 or cur + namelen > end:
+                break
+            raw_name = data[cur : cur + namelen].split(b"\x00", 1)[0]
+            cur += namelen
+            if not raw_name:
+                continue
+            name = raw_name.decode("utf-8", errors="replace")
+            if name in (".", ".."):
+                continue
+            rel_path = f"{rel_dir}/{name}" if rel_dir else name
+
+            if stat.S_ISDIR(mode):
+                if child_off >= 76 and child_off not in visited_dirs:
+                    stack.append((rel_path, child_off, size))
+            elif stat.S_ISREG(mode):
+                if size == 0:
+                    dest_root.mkdir(parents=True, exist_ok=True)
+                    if _safe_write_file(dest_root, rel_path, b"", budget):
+                        extracted += 1
+                    continue
+                if child_off < 76 or size > budget.remaining_bytes():
+                    continue
+                nblocks = (size + 4095) // 4096
+                ptr_table = offset + child_off
+                if ptr_table + nblocks * 4 > img_end:
+                    continue
+                block_ptrs = struct.unpack_from(f"{endian}{nblocks}I", data, ptr_table)
+                out = bytearray()
+                prev = child_off + nblocks * 4
+                ok = True
+                for ptr in block_ptrs:
+                    is_uncomp = bool(ptr & 0x80000000)
+                    blk_end = ptr & 0x03FFFFFF
+                    if blk_end < prev or offset + blk_end > img_end:
+                        ok = False
+                        break
+                    chunk = data[offset + prev : offset + blk_end]
+                    prev = blk_end
+                    if is_uncomp:
+                        out.extend(chunk)
+                    else:
+                        try:
+                            out.extend(zlib.decompress(chunk))
+                        except zlib.error:
+                            ok = False
+                            break
+                    if len(out) > size + 4096:
+                        ok = False
+                        break
+                if ok:
+                    dest_root.mkdir(parents=True, exist_ok=True)
+                    if _safe_write_file(dest_root, rel_path, bytes(out[:size]), budget):
+                        extracted += 1
+    return extracted
+
+
+def _extract_ext_at(
+    data: bytes,
+    offset: int,
+    dest_root: Path,
+    budget: SafeWriteBudget,
+) -> int:
+    """Statically extract an ext2/ext3/ext4 filesystem image (extent trees & indirect blocks)."""
+    sb_off = offset + 1024
+    if sb_off + 264 > len(data):
+        return 0
+    s_magic = struct.unpack_from("<H", data, sb_off + 0x38)[0]
+    if s_magic != _EXT_MAGIC:
+        return 0
+    s_inodes_count = struct.unpack_from("<I", data, sb_off + 0x00)[0]
+    s_blocks_count = struct.unpack_from("<I", data, sb_off + 0x04)[0]
+    s_log_block_size = struct.unpack_from("<I", data, sb_off + 0x18)[0]
+    s_inodes_per_group = struct.unpack_from("<I", data, sb_off + 0x28)[0]
+    s_rev_level = struct.unpack_from("<I", data, sb_off + 0x4C)[0]
+    s_inode_size = struct.unpack_from("<H", data, sb_off + 0x58)[0] if s_rev_level >= 1 else 128
+    s_feature_incompat = struct.unpack_from("<I", data, sb_off + 0x60)[0]
+    is_64bit = bool(s_feature_incompat & 0x80)
+    raw_desc_size = struct.unpack_from("<H", data, sb_off + 0xFE)[0] if is_64bit else 32
+    desc_size = raw_desc_size if (is_64bit and raw_desc_size >= 32) else 32
+
+    if s_log_block_size > 6 or s_inodes_per_group == 0 or s_inode_size < 128 or s_inodes_count == 0:
+        return 0
+    block_size = 1024 << s_log_block_size
+    if block_size < 1024 or block_size > 65536 or s_blocks_count == 0:
+        return 0
+    bgdt_off = offset + (2 if block_size == 1024 else 1) * block_size
+    if bgdt_off + desc_size > len(data):
+        return 0
+
+    def _read_block(blk: int) -> bytes:
+        if blk == 0:
+            return b"\x00" * block_size
+        start = offset + blk * block_size
+        end = start + block_size
+        if end > len(data):
+            return b""
+        return data[start:end]
+
+    def _read_inode(ino: int) -> Optional[tuple[int, int, int, bytes]]:
+        if ino < 1 or ino > s_inodes_count:
+            return None
+        group = (ino - 1) // s_inodes_per_group
+        index = (ino - 1) % s_inodes_per_group
+        gd_off = bgdt_off + group * desc_size
+        if gd_off + desc_size > len(data):
+            return None
+        itable_lo = struct.unpack_from("<I", data, gd_off + 0x08)[0]
+        itable_hi = struct.unpack_from("<I", data, gd_off + 0x28)[0] if (is_64bit and desc_size >= 64) else 0
+        itable_blk = (itable_hi << 32) | itable_lo
+        ino_off = offset + itable_blk * block_size + index * s_inode_size
+        if ino_off + 128 > len(data):
+            return None
+        i_mode = struct.unpack_from("<H", data, ino_off + 0x00)[0]
+        i_size_lo = struct.unpack_from("<I", data, ino_off + 0x04)[0]
+        i_flags = struct.unpack_from("<I", data, ino_off + 0x20)[0]
+        i_block = data[ino_off + 0x28 : ino_off + 0x28 + 60]
+        i_size_hi = struct.unpack_from("<I", data, ino_off + 0x6C)[0] if stat.S_ISREG(i_mode) else 0
+        size = (i_size_hi << 32) | i_size_lo
+        return i_mode, size, i_flags, i_block
+
+    def _read_extents(node_bytes: bytes, out_blocks: dict[int, int], max_size: int, depth_guard: int = 0) -> None:
+        if len(node_bytes) < 12 or depth_guard > 6:
+            return
+        eh_magic, eh_entries, _eh_max, eh_depth = struct.unpack_from("<HHHH", node_bytes, 0)
+        if eh_magic != _EXT4_EXTENT_MAGIC:
+            return
+        max_logical = (max_size + block_size - 1) // block_size
+        for i in range(eh_entries):
+            pos = 12 + i * 12
+            if pos + 12 > len(node_bytes):
+                break
+            if eh_depth == 0:
+                ee_block, ee_len, ee_start_hi, ee_start_lo = struct.unpack_from("<IHHI", node_bytes, pos)
+                unwritten = ee_len > 32768
+                count = (ee_len - 32768) if unwritten else ee_len
+                phys = 0 if unwritten else ((ee_start_hi << 32) | ee_start_lo)
+                for j in range(count):
+                    lblk = ee_block + j
+                    if lblk >= max_logical:
+                        break
+                    out_blocks[lblk] = 0 if unwritten else (phys + j)
+            else:
+                _ei_block, ei_leaf_lo, ei_leaf_hi, _unused = struct.unpack_from("<IIHH", node_bytes, pos)
+                child_blk = (ei_leaf_hi << 32) | ei_leaf_lo
+                child_data = _read_block(child_blk)
+                if child_data:
+                    _read_extents(child_data, out_blocks, max_size, depth_guard + 1)
+
+    def _read_inode_data(i_size: int, i_flags: int, i_block: bytes) -> Optional[bytes]:
+        if i_size == 0:
+            return b""
+        if i_size > min(budget.remaining_bytes(), 128 * 1024 * 1024):
+            return None
+        ptrs = struct.unpack_from("<15I", i_block, 0)
+        out = bytearray()
+        if i_flags & _EXT4_EXTENTS_FL:
+            ext_map: dict[int, int] = {}
+            _read_extents(i_block, ext_map, i_size)
+            total_blks = (i_size + block_size - 1) // block_size
+            for lblk in range(total_blks):
+                blk = _read_block(ext_map.get(lblk, 0))
+                if not blk:
+                    return None
+                out.extend(blk)
+        else:
+            ptrs_per_blk = block_size // 4
+            blk_list: list[int] = list(ptrs[:12])
+            if ptrs[12]:
+                ind = _read_block(ptrs[12])
+                if ind:
+                    blk_list.extend(struct.unpack_from(f"<{ptrs_per_blk}I", ind, 0))
+            if ptrs[13] and len(blk_list) * block_size < i_size:
+                dind = _read_block(ptrs[13])
+                if dind:
+                    for sub in struct.unpack_from(f"<{ptrs_per_blk}I", dind, 0):
+                        if not sub:
+                            blk_list.extend([0] * ptrs_per_blk)
+                            continue
+                        sblk = _read_block(sub)
+                        if sblk:
+                            blk_list.extend(struct.unpack_from(f"<{ptrs_per_blk}I", sblk, 0))
+                        if len(blk_list) * block_size >= i_size:
+                            break
+            for phys in blk_list:
+                if len(out) >= i_size:
+                    break
+                blk = _read_block(phys)
+                if not blk:
+                    return None
+                out.extend(blk)
+        return bytes(out[:i_size])
+
+    extracted = 0
+    visited_inodes: set[int] = set()
+    stack: list[tuple[str, int]] = [("", 2)]
+
+    while stack:
+        rel_dir, dir_ino = stack.pop()
+        if dir_ino in visited_inodes:
+            continue
+        visited_inodes.add(dir_ino)
+        inode = _read_inode(dir_ino)
+        if inode is None:
+            continue
+        d_mode, d_size, d_flags, d_block = inode
+        if not stat.S_ISDIR(d_mode):
+            continue
+        dir_bytes = _read_inode_data(d_size, d_flags, d_block)
+        if not dir_bytes:
+            continue
+
+        pos = 0
+        while pos + 8 <= len(dir_bytes):
+            c_ino, rec_len, name_len, _ftype = struct.unpack_from("<IHBB", dir_bytes, pos)
+            if rec_len < 8 or pos + rec_len > len(dir_bytes):
+                break
+            if c_ino != 0 and name_len > 0 and pos + 8 + name_len <= pos + rec_len:
+                name = dir_bytes[pos + 8 : pos + 8 + name_len].decode("utf-8", errors="replace")
+                if name not in (".", "..", "lost+found"):
+                    rel_path = f"{rel_dir}/{name}" if rel_dir else name
+                    child = _read_inode(c_ino)
+                    if child is not None:
+                        c_mode, c_size, c_flags, c_block = child
+                        if stat.S_ISDIR(c_mode):
+                            if c_ino not in visited_inodes:
+                                stack.append((rel_path, c_ino))
+                        elif stat.S_ISREG(c_mode):
+                            payload = _read_inode_data(c_size, c_flags, c_block)
+                            if payload is not None:
+                                dest_root.mkdir(parents=True, exist_ok=True)
+                                if _safe_write_file(dest_root, rel_path, payload, budget):
+                                    extracted += 1
+            pos += rec_len
+    return extracted
+
+
+def _unwrap_ubi_volumes(data: bytes, offset: int) -> list[bytes]:
+    """Assemble UBI volume LEB streams from UBI# EC / UBI! VID headers."""
+    if data[offset : offset + 4] != _UBI_EC_MAGIC or offset + 64 > len(data):
+        return []
+    # Infer PEB size from consecutive UBI# headers (fallback 128 KiB).
+    peb_size = 128 * 1024
+    next_ec = data.find(_UBI_EC_MAGIC, offset + 4096)
+    if next_ec != -1:
+        delta = next_ec - offset
+        if delta in (16 * 1024, 32 * 1024, 64 * 1024, 128 * 1024, 256 * 1024, 512 * 1024, 1024 * 1024):
+            peb_size = delta
+    volumes: dict[int, dict[int, tuple[int, bytes]]] = {}
+    pos = offset
+    while pos + 64 <= len(data):
+        if data[pos : pos + 4] != _UBI_EC_MAGIC:
+            pos += peb_size
+            continue
+        vid_off = struct.unpack_from(">I", data, pos + 16)[0]
+        data_off = struct.unpack_from(">I", data, pos + 20)[0]
+        if vid_off < 64 or data_off <= vid_off or data_off >= peb_size:
+            pos += peb_size
+            continue
+        vid_pos = pos + vid_off
+        if vid_pos + 64 <= len(data) and data[vid_pos : vid_pos + 4] == _UBI_VID_MAGIC:
+            vol_id = struct.unpack_from(">I", data, vid_pos + 8)[0]
+            lnum = struct.unpack_from(">I", data, vid_pos + 12)[0]
+            sqnum = struct.unpack_from(">Q", data, vid_pos + 48)[0]
+            if vol_id < 0x7FF00000:
+                leb = data[pos + data_off : min(pos + peb_size, len(data))]
+                vol_map = volumes.setdefault(vol_id, {})
+                prev = vol_map.get(lnum)
+                if prev is None or sqnum >= prev[0]:
+                    vol_map[lnum] = (sqnum, leb)
+        pos += peb_size
+
+    assembled: list[bytes] = []
+    for vol_id in sorted(volumes):
+        vol_map = volumes[vol_id]
+        if not vol_map:
+            continue
+        buf = bytearray()
+        for lnum in sorted(vol_map):
+            buf.extend(vol_map[lnum][1])
+        if buf:
+            assembled.append(bytes(buf))
+    return assembled
+
+
+def _decompress_ubifs_data(raw: bytes, compr_type: int, uncomp_size: int) -> Optional[bytes]:
+    if compr_type == 0:
+        return raw[:uncomp_size]
+    if compr_type == 2:
+        try:
+            return zlib.decompress(raw)[:uncomp_size]
+        except zlib.error:
+            return None
+    if compr_type == 1:
+        try:
+            import lzallright  # already bundled in requirements.txt & Docker
+
+            return lzallright.LZOCompressor().decompress(raw, output_size_hint=max(uncomp_size, 4096))[:uncomp_size]
+        except Exception:
+            return None
+    return None
+
+
+def _extract_ubifs_at(
+    data: bytes,
+    offset: int,
+    dest_root: Path,
+    budget: SafeWriteBudget,
+) -> int:
+    """Statically parse UBIFS nodes (INO/DENT/DATA) and reconstruct regular files."""
+    if offset + 24 > len(data):
+        return 0
+    if struct.unpack_from("<I", data, offset)[0] != _UBIFS_NODE_MAGIC:
+        return 0
+
+    inodes: dict[int, tuple[int, int, int]] = {}  # inum -> (sqnum, mode, size)
+    dents: dict[tuple[int, str], tuple[int, int, int]] = {}  # (parent, name) -> (sqnum, child_ino, dtype)
+    data_blocks: dict[tuple[int, int], tuple[int, bytes]] = {}  # (inum, blk_idx) -> (sqnum, payload)
+
+    pos = offset
+    n = len(data)
+    while pos + 24 <= n:
+        magic = struct.unpack_from("<I", data, pos)[0]
+        if magic != _UBIFS_NODE_MAGIC:
+            nxt = data.find(b"\x31\x18\x10\x06", pos + 1)
+            if nxt == -1:
+                break
+            pos = nxt
+            continue
+        _crc, sqnum, node_len, node_type, _group_type, _pad = struct.unpack_from("<IQIBBH", data, pos + 4)
+        if node_len < 24 or pos + node_len > n:
+            pos += 8
+            continue
+
+        if node_type == 0 and node_len >= 108:  # UBIFS_INO_NODE
+            inum = struct.unpack_from("<I", data, pos + 24)[0]
+            size = struct.unpack_from("<Q", data, pos + 48)[0]
+            mode = struct.unpack_from("<I", data, pos + 104)[0]
+            prev = inodes.get(inum)
+            if prev is None or sqnum >= prev[0]:
+                inodes[inum] = (sqnum, mode, size)
+        elif node_type == 2 and node_len >= 56:  # UBIFS_DENT_NODE
+            parent_inum = struct.unpack_from("<I", data, pos + 24)[0]
+            child_inum = struct.unpack_from("<Q", data, pos + 40)[0]
+            dtype = data[pos + 49]
+            nlen = struct.unpack_from("<H", data, pos + 50)[0]
+            if 56 + nlen <= node_len and nlen > 0:
+                name = data[pos + 56 : pos + 56 + nlen].decode("utf-8", errors="replace")
+                key = (parent_inum, name)
+                prev_d = dents.get(key)
+                if prev_d is None or sqnum >= prev_d[0]:
+                    dents[key] = (sqnum, child_inum, dtype)
+        elif node_type == 1 and node_len >= 48:  # UBIFS_DATA_NODE
+            inum = struct.unpack_from("<I", data, pos + 24)[0]
+            blk_idx = struct.unpack_from("<I", data, pos + 28)[0] & 0x1FFFFFFF
+            uncomp_size = struct.unpack_from("<I", data, pos + 40)[0]
+            compr_type = struct.unpack_from("<H", data, pos + 44)[0]
+            raw_payload = data[pos + 48 : pos + node_len]
+            if uncomp_size <= 65536:
+                prev_b = data_blocks.get((inum, blk_idx))
+                if prev_b is None or sqnum >= prev_b[0]:
+                    dec = _decompress_ubifs_data(raw_payload, compr_type, uncomp_size)
+                    if dec is not None:
+                        data_blocks[(inum, blk_idx)] = (sqnum, dec)
+
+        # UBIFS nodes are 8-byte aligned.
+        step = (node_len + 7) & ~7
+        pos += max(step, 8)
+
+    if not dents:
+        return 0
+
+    children: dict[int, list[tuple[str, int, int]]] = {}
+    for (parent_inum, name), (_sq, child_ino, dtype) in dents.items():
+        if child_ino == 0 or name in (".", ".."):
+            continue
+        children.setdefault(parent_inum, []).append((name, child_ino, dtype))
+
+    extracted = 0
+    visited: set[int] = set()
+    stack: list[tuple[str, int]] = [("", 1)]  # UBIFS root inode is 1
+
+    while stack:
+        rel_dir, cur_ino = stack.pop()
+        if cur_ino in visited:
+            continue
+        visited.add(cur_ino)
+        for name, child_ino, dtype in sorted(children.get(cur_ino, [])):
+            rel_path = f"{rel_dir}/{name}" if rel_dir else name
+            ino_meta = inodes.get(child_ino)
+            mode = ino_meta[1] if ino_meta is not None else 0
+            is_dir = dtype == 1 or stat.S_ISDIR(mode)
+            is_reg = dtype == 0 or stat.S_ISREG(mode)
+            if is_dir and not stat.S_ISLNK(mode):
+                if child_ino not in visited:
+                    stack.append((rel_path, child_ino))
+            elif is_reg and not stat.S_ISLNK(mode):
+                file_size = ino_meta[2] if ino_meta is not None else 0
+                if file_size > min(budget.remaining_bytes(), 128 * 1024 * 1024):
+                    continue
+                blks = sorted(
+                    ((bidx, payload) for (b_ino, bidx), (_sq, payload) in data_blocks.items() if b_ino == child_ino),
+                    key=lambda x: x[0],
+                )
+                buf = bytearray()
+                for _bidx, payload in blks:
+                    buf.extend(payload)
+                final_bytes = bytes(buf[:file_size]) if file_size > 0 else bytes(buf)
+                dest_root.mkdir(parents=True, exist_ok=True)
+                if _safe_write_file(dest_root, rel_path, final_bytes, budget):
+                    extracted += 1
+    return extracted
+
+
 def _detect_unsupported_filesystem(data: bytes) -> Optional[str]:
-    """Identify known unsupported router filesystems so they are never mislabeled as encrypted."""
-    head = data[:4096]
-    if b"\x31\x18\x10\x06" in head:
-        return (
-            "Unsupported filesystem detected (UBIFS). IronRoot currently extracts SquashFS v3/v4, "
-            "JFFS2, CPIO, gzip/LZMA/XZ/BZ2/Zstd streams, and standard D-Link SHRS containers."
-        )
-    if len(data) >= 0x440 and data[0x438:0x43A] == b"\x53\xef":
-        return (
-            "Unsupported filesystem detected (ext2/ext3/ext4). IronRoot currently extracts SquashFS v3/v4, "
-            "JFFS2, CPIO, gzip/LZMA/XZ/BZ2/Zstd streams, and standard D-Link SHRS containers."
-        )
+    """Identify known unsupported router/IoT filesystems so they are never mislabeled as encrypted."""
     if len(data) >= 0x404 and data[0x400:0x404] == b"\x10\x20\xf5\xf2":
         return (
             "Unsupported filesystem detected (F2FS). IronRoot currently extracts SquashFS v3/v4, "
-            "JFFS2, CPIO, gzip/LZMA/XZ/BZ2/Zstd streams, and standard D-Link SHRS containers."
+            "JFFS2, CPIO, UBIFS, CramFS, ext2/ext3/ext4, compressed streams, and standard vendor containers."
         )
     return None
 
@@ -1943,7 +2404,7 @@ class PythonStaticExtractor:
             if enc_msg is not None:
                 raise UnsupportedFirmwareError(enc_msg)
             raise UnsupportedFirmwareError(
-                "Unsupported firmware format: no SquashFS, JFFS2, CPIO, or extractable archive found."
+                "Unsupported firmware format: no SquashFS, JFFS2, CPIO, UBIFS, CramFS, ext2/3/4, or extractable archive found."
             )
         return ExtractionResult(
             engine=self.name,
@@ -2065,6 +2526,68 @@ class PythonStaticExtractor:
                 shutil.rmtree(dest, ignore_errors=True)
                 pos = idx + 6
 
+        # 3b. CramFS (little-endian and big-endian)
+        for endian, magic_bytes, label in (
+            ("<", b"\x45\x3d\xcd\x28", "cramfs_le"),
+            (">", b"\x28\xcd\x3d\x45", "cramfs_be"),
+        ):
+            pos = 0
+            while True:
+                idx = data.find(magic_bytes, pos)
+                if idx == -1:
+                    break
+                if idx + 76 <= len(data) and data[idx + 16 : idx + 32] == b"Compressed ROMFS":
+                    dest = output_dir / f"{label}_0x{idx:x}"
+                    count = _extract_cramfs_at(data, idx, endian, dest, budget)
+                    if count > 0:
+                        filesystems.append(f"{label}@0x{idx:x}")
+                        total_extracted += count
+                        break
+                    shutil.rmtree(dest, ignore_errors=True)
+                pos = idx + 4
+
+        # 3c. ext2 / ext3 / ext4
+        ext_pos = 0
+        while True:
+            sig_idx = data.find(b"\x53\xef", ext_pos)
+            if sig_idx == -1:
+                break
+            fs_start = sig_idx - 0x438
+            if fs_start >= 0 and fs_start + 1288 <= len(data):
+                dest = output_dir / f"extfs_0x{fs_start:x}"
+                count = _extract_ext_at(data, fs_start, dest, budget)
+                if count > 0:
+                    filesystems.append(f"extfs@0x{fs_start:x}")
+                    total_extracted += count
+                    break
+                shutil.rmtree(dest, ignore_errors=True)
+            ext_pos = sig_idx + 2
+
+        # 3d. UBI / UBIFS
+        ubi_idx = data.find(_UBI_EC_MAGIC)
+        if ubi_idx != -1:
+            vols = _unwrap_ubi_volumes(data, ubi_idx)
+            for v_i, vol_bytes in enumerate(vols):
+                node_idx = vol_bytes.find(b"\x31\x18\x10\x06")
+                if node_idx != -1:
+                    dest = output_dir / f"ubi_vol{v_i}_0x{ubi_idx:x}"
+                    count = _extract_ubifs_at(vol_bytes, node_idx, dest, budget)
+                    if count > 0:
+                        filesystems.append(f"ubifs@ubi_vol{v_i}")
+                        total_extracted += count
+                    else:
+                        shutil.rmtree(dest, ignore_errors=True)
+        if not any(fs.startswith("ubifs@") for fs in filesystems):
+            ubifs_idx = data.find(b"\x31\x18\x10\x06")
+            if ubifs_idx != -1:
+                dest = output_dir / f"ubifs_0x{ubifs_idx:x}"
+                count = _extract_ubifs_at(data, ubifs_idx, dest, budget)
+                if count > 0:
+                    filesystems.append(f"ubifs@0x{ubifs_idx:x}")
+                    total_extracted += count
+                else:
+                    shutil.rmtree(dest, ignore_errors=True)
+
         # 4. Compressed embedded streams (gzip, xz, lzma, bz2, zstd) -> recurse up to _MAX_RECURSION_DEPTH
         if depth < _MAX_RECURSION_DEPTH:
             stream_sigs = (
@@ -2149,7 +2672,13 @@ def get_extractor_capabilities(settings: Settings) -> dict[str, object]:
             "enc",
             "sqsh",
             "squashfs",
+            "cramfs",
             "jffs2",
+            "ubi",
+            "ubifs",
+            "ext4",
+            "ext3",
+            "ext2",
             "cpio",
             "gz",
             "img.gz",

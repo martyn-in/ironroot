@@ -229,7 +229,11 @@ def _run_firmware_analysis(
         progress=90,
         stage_message="Prioritizing findings (severity, confidence, priority)...",
     )
-    prioritized = RiskScoringEngine().score(raw_findings)
+    scan_meta = get_scan(cfg.db_path, scan_id)
+    prioritized = RiskScoringEngine().score(
+        raw_findings,
+        device_class=scan_meta.device_class if scan_meta is not None else None,
+    )
 
     # Remediation Guidance (plain-language recommendation per category)
     update_scan(

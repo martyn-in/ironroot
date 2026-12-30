@@ -169,6 +169,22 @@ def _migrate_findings_table_if_needed(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE findings ADD COLUMN remediation_checklist TEXT NOT NULL DEFAULT '[]';")
     if "verification_steps" not in existing_cols:
         conn.execute("ALTER TABLE findings ADD COLUMN verification_steps TEXT NOT NULL DEFAULT '[]';")
+    if "device_class_highlighted" not in existing_cols:
+        conn.execute("ALTER TABLE findings ADD COLUMN device_class_highlighted INTEGER NOT NULL DEFAULT 0;")
+
+
+def _ensure_scans_optional_columns(conn: sqlite3.Connection) -> None:
+    """Add optional non-breaking columns to scans if missing."""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='scans'"
+    ).fetchone()
+    if row is None:
+        return
+    existing_cols = {
+        r["name"] for r in conn.execute("PRAGMA table_info(scans)").fetchall()
+    }
+    if "device_class" not in existing_cols:
+        conn.execute("ALTER TABLE scans ADD COLUMN device_class TEXT;")
 
 
 def init_db(db_path: Path) -> None:
@@ -186,6 +202,7 @@ def init_db(db_path: Path) -> None:
     with get_connection(db_path) as conn:
         conn.execute("PRAGMA journal_mode = WAL;")
         _migrate_scans_table_if_needed(conn)
+        _ensure_scans_optional_columns(conn)
         _migrate_findings_table_if_needed(conn)
         conn.executescript(schema_sql)
     from backend.database.cve_seed import seed_cve_database

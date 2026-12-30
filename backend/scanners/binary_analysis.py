@@ -19,7 +19,7 @@ _INSECURE_FUNCTIONS = frozenset(
 )
 _STARTUP_PATH_TOKENS = ("/etc/init.d/", "/etc/rc", "/etc/inittab", "/etc/inetd.conf")
 _DEBUG_LISTENER_RE = re.compile(
-    r"""(?i)\b(?:u?telnetd|gdbserver|(?:nc|netcat)\s+(?:-[a-z]*l[a-z]*|-l))\b"""
+    r"""(?i)\b(?:u?telnetd|gdbserver|adbd|dropbear\s+[^#\n]*-B|(?:nc|netcat)\s+(?:-[a-z]*l[a-z]*|-l))\b"""
 )
 _PF_X = 0x1
 

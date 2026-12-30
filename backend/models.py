@@ -33,6 +33,7 @@ FindingCategory = Literal[
 FindingSeverity = Literal["critical", "high", "medium", "low", "unknown"]
 FindingConfidence = Literal["high", "medium", "low"]
 FindingStatus = Literal["requires_review", "verified"]
+DeviceClass = Literal["router", "camera", "smart-plug", "hub", "other"]
 
 
 class Finding(BaseModel):
@@ -50,6 +51,7 @@ class Finding(BaseModel):
     remediation: str
     remediation_checklist: list[str] = Field(default_factory=list)
     verification_steps: list[str] = Field(default_factory=list)
+    device_class_highlighted: bool = False
 
 
 class InventoryFile(BaseModel):
@@ -134,6 +136,7 @@ class ScanRecord(BaseModel):
     sha256: str
     file_size: int
     device_info: Optional[str] = None
+    device_class: Optional[DeviceClass] = None
     status: ScanStatus
     progress: int = Field(ge=0, le=100)
     stage_message: str

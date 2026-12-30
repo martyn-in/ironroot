@@ -80,8 +80,19 @@ extract_leftovers() {
           (cd "$dest" && cpio -idm --no-absolute-filenames < "$artifact" >/dev/null 2>&1) || true
         fi
         ;;
+      *.cramfs|*.ubi|*.ubifs|*.ext4|*.ext3|*.ext2)
+        mkdir -p "$dest"
+        /opt/ironroot-venv/bin/python - "$artifact" "$dest" <<'PYEOF' >/dev/null 2>&1 || true
+import sys
+from pathlib import Path
+from backend.config import get_settings
+from backend.extractor import PythonStaticExtractor
+
+PythonStaticExtractor().extract(Path(sys.argv[1]), Path(sys.argv[2]), get_settings())
+PYEOF
+        ;;
     esac
-  done < <(find "$OUTPUT_DIR" -maxdepth 4 -type f \( -name '*.squashfs' -o -name '*.sqsh' -o -name '*.jffs2' -o -name '*.cpio' \) -print0)
+  done < <(find "$OUTPUT_DIR" -maxdepth 4 -type f \( -name '*.squashfs' -o -name '*.sqsh' -o -name '*.jffs2' -o -name '*.cpio' -o -name '*.cramfs' -o -name '*.ubi' -o -name '*.ubifs' -o -name '*.ext4' -o -name '*.ext3' -o -name '*.ext2' \) -print0)
 }
 
 extract_leftovers

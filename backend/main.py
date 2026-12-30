@@ -29,6 +29,7 @@ from backend.database.repository import (
 )
 from backend.extractor import get_extractor_capabilities
 from backend.models import (
+    DeviceClass,
     FileType,
     FindingCategory,
     FindingConfidence,
@@ -65,6 +66,24 @@ class CompleteUploadRequest(BaseModel):
     filename: str
     total_parts: int = Field(ge=1, le=_MAX_PARTS)
     device_info: Optional[str] = Field(default=None, max_length=_MAX_DEVICE_INFO_LEN)
+    device_class: Optional[DeviceClass] = None
+
+
+_VALID_DEVICE_CLASSES: frozenset[str] = frozenset({"router", "camera", "smart-plug", "hub", "other"})
+
+
+def _normalize_device_class(raw: Optional[str]) -> Optional[str]:
+    if raw is None:
+        return None
+    cleaned = raw.strip().lower()
+    if not cleaned:
+        return None
+    if cleaned not in _VALID_DEVICE_CLASSES:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid device_class. Allowed values: router, camera, smart-plug, hub, other.",
+        )
+    return cleaned
 
 
 def _prune_ephemeral_tmp_on_vercel(settings, keep_scan_id: Optional[str] = None) -> None:
@@ -312,6 +331,7 @@ async def complete_firmware_upload(
         sha256=sha256.hexdigest(),
         file_size=total_size,
         device_info=cleaned_device_info,
+        device_class=_normalize_device_class(payload.device_class),
     )
     return _finalize_scan_response(settings, scan_id, record, background_tasks)
 
@@ -321,12 +341,14 @@ async def create_firmware_scan(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     device_info: Optional[str] = Form(default=None),
+    device_class: Optional[str] = Form(default=None),
 ) -> ScanRecord:
     settings = get_settings()
     init_db(settings.db_path)
 
     safe_name = _sanitize_and_validate_filename(file.filename or "", settings.allowed_extensions)
     cleaned_device_info = _clean_device_info(device_info)
+    cleaned_device_class = _normalize_device_class(device_class)
     max_bytes = _max_bytes_for_upload(safe_name, settings)
 
     scan_id = uuid.uuid4().hex
@@ -375,6 +397,7 @@ async def create_firmware_scan(
         sha256=sha256.hexdigest(),
         file_size=total_size,
         device_info=cleaned_device_info,
+        device_class=cleaned_device_class,
     )
     return _finalize_scan_response(settings, scan_id, record, background_tasks)
 

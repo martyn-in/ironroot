@@ -31,8 +31,9 @@ async function parseErrorMessage(res, fallbackPrefix) {
   return detail;
 }
 
-export async function uploadFirmware(file, deviceInfo, onProgress) {
+export async function uploadFirmware(file, deviceInfo, onProgress, deviceClass = "") {
   const trimmedDevice = deviceInfo && deviceInfo.trim() ? deviceInfo.trim() : null;
+  const trimmedClass = deviceClass && deviceClass.trim() ? deviceClass.trim() : null;
 
   if (file.size <= DIRECT_UPLOAD_LIMIT) {
     onProgress?.("Uploading & scanning firmware...");
@@ -40,6 +41,9 @@ export async function uploadFirmware(file, deviceInfo, onProgress) {
     formData.append("file", file);
     if (trimmedDevice) {
       formData.append("device_info", trimmedDevice);
+    }
+    if (trimmedClass) {
+      formData.append("device_class", trimmedClass);
     }
 
     const res = await fetch("/api/scans", {
@@ -98,6 +102,7 @@ export async function uploadFirmware(file, deviceInfo, onProgress) {
       filename: file.name,
       total_parts: totalParts,
       device_info: trimmedDevice,
+      device_class: trimmedClass,
     }),
   });
 

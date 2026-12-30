@@ -13,6 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     lzop \
     tar \
     mtd-utils \
+    e2fsprogs \
     libarchive-tools \
     unar \
     p7zip-full \

@@ -1528,6 +1528,17 @@ def _inspect_firmware_blob(blob: bytes, filename_low: str) -> Optional[tuple[str
     if _has_jffs2_node(blob):
         return "jffs2", "Validated JFFS2 node header CRC"
 
+    for c_sig in (b"\x45\x3d\xcd\x28", b"\x28\xcd\x3d\x45"):
+        c_idx = blob.find(c_sig)
+        if c_idx != -1 and c_idx + 32 <= len(blob) and blob[c_idx + 16 : c_idx + 32] == b"Compressed ROMFS":
+            return "cramfs", "CramFS compressed ROMFS header"
+
+    if blob.startswith(b"UBI#") or b"\x31\x18\x10\x06" in blob[:4096]:
+        return "ubifs", "UBI/UBIFS flash filesystem header"
+
+    if len(blob) >= 0x440 and blob[0x438:0x43A] == b"\x53\xef":
+        return "extfs", "ext2/ext3/ext4 filesystem superblock"
+
     for cpio_magic in (b"070701", b"070702", b"070707"):
         idx = blob.find(cpio_magic)
         if idx != -1 and idx + 110 <= len(blob):

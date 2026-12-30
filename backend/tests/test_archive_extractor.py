@@ -1046,7 +1046,7 @@ def test_high_entropy_legitimately_compressed_firmware_not_false_flagged(tmp_pat
 
 
 def test_unsupported_ubifs_and_ext4_reported_clearly_not_encrypted(tmp_path: Path) -> None:
-    """UBIFS and ext2/ext3/ext4 images must report unsupported filesystem, never encrypted."""
+    """F2FS (still unsupported) must report unsupported filesystem, never encrypted."""
     from backend.extractor import PythonStaticExtractor, UnsupportedFirmwareError
 
     settings = Settings(
@@ -1057,21 +1057,14 @@ def test_unsupported_ubifs_and_ext4_reported_clearly_not_encrypted(tmp_path: Pat
         extractor_mode="python_static",
     )
 
-    ubifs_path = tmp_path / "modern_ubifs.bin"
-    ubifs_path.write_bytes(b"\x31\x18\x10\x06" + os.urandom(131072))
-    with pytest.raises(UnsupportedFirmwareError) as exc_ubi:
-        PythonStaticExtractor().extract(ubifs_path, tmp_path / "out_ubi", settings)
-    assert "UBIFS" in str(exc_ubi.value)
-    assert "encrypted" not in str(exc_ubi.value).lower()
-
-    ext4_buf = bytearray(os.urandom(131072))
-    ext4_buf[0x438:0x43A] = b"\x53\xef"
-    ext4_path = tmp_path / "modern_ext4.img"
-    ext4_path.write_bytes(bytes(ext4_buf))
-    with pytest.raises(UnsupportedFirmwareError) as exc_ext:
-        PythonStaticExtractor().extract(ext4_path, tmp_path / "out_ext", settings)
-    assert "ext2/ext3/ext4" in str(exc_ext.value)
-    assert "encrypted" not in str(exc_ext.value).lower()
+    f2fs_buf = bytearray(os.urandom(131072))
+    f2fs_buf[0x400:0x404] = b"\x10\x20\xf5\xf2"
+    f2fs_path = tmp_path / "modern_f2fs.img"
+    f2fs_path.write_bytes(bytes(f2fs_buf))
+    with pytest.raises(UnsupportedFirmwareError) as exc_f2fs:
+        PythonStaticExtractor().extract(f2fs_path, tmp_path / "out_f2fs", settings)
+    assert "F2FS" in str(exc_f2fs.value)
+    assert "encrypted" not in str(exc_f2fs.value).lower()
 
 
 def test_raw_firmware_path_traversal_and_gzip_bomb_blocked(tmp_path: Path) -> None:
@@ -1398,3 +1391,223 @@ def test_dav_and_extended_firmware_formats_allowed_and_extracted(tmp_path: Path,
     )
     assert len(hik_arch.candidates) == 1
     assert hik_arch.candidates[0].detected_format == "hikvision_dav"
+
+
+def test_cramfs_ext4_ubifs_extraction_and_discovery(tmp_path: Path) -> None:
+    """Verify pure-Python extraction & archive discovery for CramFS, ext4 (extents), and UBI/UBIFS."""
+    import stat
+    import struct
+    import zlib
+    from backend.archive_extractor import preprocess_archive_in_process
+    from backend.extractor import PythonStaticExtractor
+    from backend.validation import _build_cramfs_le
+
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "db.sqlite",
+        uploads_dir=tmp_path / "data" / "uploads",
+        extracted_dir=tmp_path / "data" / "extracted",
+        extractor_mode="python_static",
+    )
+    extractor = PythonStaticExtractor()
+
+    # 1. CramFS LE
+    cramfs_bytes = _build_cramfs_le(
+        {
+            "etc/mqtt.conf": b"mqtt_password = CramSecret12\n",
+            "bin/camd": b"\x7fELF\x01\x01\x01" + b"\x00" * 64,
+        }
+    )
+    cram_path = tmp_path / "rootfs.cramfs"
+    cram_path.write_bytes(cramfs_bytes)
+    res_cram = extractor.extract(cram_path, tmp_path / "out_cram", settings)
+    assert any(fs.startswith("cramfs_le@") for fs in res_cram.filesystems_detected)
+    cram_names = {p.name for p in res_cram.extracted_dir.rglob("*") if p.is_file()}
+    assert {"mqtt.conf", "camd"} <= cram_names
+
+    # 2. Minimal ext4 (1024-byte blocks, extent tree on root dir #2 and file #12)
+    bs = 1024
+    img = bytearray(bs * 32)
+    # Superblock at offset 1024 (block 1)
+    sb = 1024
+    struct.pack_into("<I", img, sb + 0x00, 16)       # s_inodes_count
+    struct.pack_into("<I", img, sb + 0x04, 32)       # s_blocks_count
+    struct.pack_into("<I", img, sb + 0x14, 1)        # s_first_data_block
+    struct.pack_into("<I", img, sb + 0x18, 0)        # s_log_block_size -> 1024
+    struct.pack_into("<I", img, sb + 0x20, 8192)     # s_blocks_per_group
+    struct.pack_into("<I", img, sb + 0x28, 16)       # s_inodes_per_group
+    struct.pack_into("<H", img, sb + 0x38, 0xEF53)   # s_magic
+    struct.pack_into("<I", img, sb + 0x4C, 1)        # s_rev_level = 1
+    struct.pack_into("<H", img, sb + 0x58, 256)      # s_inode_size = 256
+    struct.pack_into("<I", img, sb + 0x60, 0x40)     # INCOMPAT_EXTENTS
+    # BGDT at block 2 (offset 2048): bg_inode_table_lo = block 3
+    struct.pack_into("<I", img, 2 * bs + 0x08, 3)
+
+    def _put_extent_inode(ino: int, mode: int, size: int, phys_blk: int) -> None:
+        off = 3 * bs + (ino - 1) * 256
+        struct.pack_into("<H", img, off + 0x00, mode)
+        struct.pack_into("<I", img, off + 0x04, size)
+        struct.pack_into("<I", img, off + 0x20, 0x80000)  # EXT4_EXTENTS_FL
+        # Extent header: magic=0xF30A, entries=1, max=4, depth=0, gen=0
+        struct.pack_into("<HHHHI", img, off + 0x28, 0xF30A, 1, 4, 0, 0)
+        # Leaf extent: ee_block=0, ee_len=1, ee_start_hi=0, ee_start_lo=phys_blk
+        struct.pack_into("<IHHI", img, off + 0x28 + 12, 0, 1, 0, phys_blk)
+
+    file_data = b"rtsp_auth = off\n"
+    img[11 * bs : 11 * bs + len(file_data)] = file_data
+    _put_extent_inode(12, stat.S_IFREG | 0o644, len(file_data), 11)
+
+    fname = b"rtsp.conf"
+    rec_len = bs
+    dir_entry = struct.pack("<IHBB", 12, rec_len, len(fname), 1) + fname
+    img[10 * bs : 10 * bs + len(dir_entry)] = dir_entry
+    _put_extent_inode(2, stat.S_IFDIR | 0o755, bs, 10)
+
+    ext_path = tmp_path / "rootfs.ext4"
+    ext_path.write_bytes(bytes(img))
+    res_ext = extractor.extract(ext_path, tmp_path / "out_ext4", settings)
+    assert any(fs.startswith("extfs@") for fs in res_ext.filesystems_detected)
+    ext_files = list(res_ext.extracted_dir.rglob("rtsp.conf"))
+    assert len(ext_files) == 1 and ext_files[0].read_bytes() == file_data
+
+    # 3. Direct UBIFS + UBI volume wrapper (INO + DENT + zlib-compressed DATA)
+    def _ubifs_node(node_type: int, sqnum: int, body: bytes) -> bytes:
+        node_len = 24 + len(body)
+        hdr = struct.pack("<IIQIBBH", 0x06101831, 0, sqnum, node_len, node_type, 0, 0)
+        raw = hdr + body
+        pad = (8 - (len(raw) % 8)) % 8
+        return raw + (b"\x00" * pad)
+
+    payload = b"zigbee_network_key = AbCdEf0123456789\n"
+    comp = zlib.compress(payload)
+    # INO node for inum=2 (regular file)
+    ino_body = bytearray(128)
+    struct.pack_into("<I", ino_body, 0, 2)
+    struct.pack_into("<Q", ino_body, 24, len(payload))
+    struct.pack_into("<I", ino_body, 80, stat.S_IFREG | 0o644)
+    # DENT node under root inum=1 -> "zigbee.conf" (inum=2, dtype=0)
+    dent_name = b"zigbee.conf"
+    dent_body = bytearray(32 + len(dent_name))
+    struct.pack_into("<I", dent_body, 0, 1)
+    struct.pack_into("<Q", dent_body, 16, 2)
+    dent_body[25] = 0
+    struct.pack_into("<H", dent_body, 26, len(dent_name))
+    dent_body[32 : 32 + len(dent_name)] = dent_name
+    # DATA node for inum=2, blk=0, compr_type=2 (zlib)
+    data_body = struct.pack("<16sIHH", struct.pack("<II8s", 2, 0, b""), len(payload), 2, len(comp)) + comp
+
+    ubifs_stream = (
+        _ubifs_node(0, 1, bytes(ino_body))
+        + _ubifs_node(2, 2, bytes(dent_body))
+        + _ubifs_node(1, 3, data_body)
+    )
+    # Wrap inside a single UBI# / UBI! PEB (64 KiB)
+    peb = bytearray(65536)
+    peb[0:4] = b"UBI#"
+    struct.pack_into(">I", peb, 16, 2048)  # vid_hdr_offset
+    struct.pack_into(">I", peb, 20, 4096)  # data_offset
+    peb[2048:2052] = b"UBI!"
+    struct.pack_into(">I", peb, 2048 + 8, 0)   # vol_id
+    struct.pack_into(">I", peb, 2048 + 12, 0)  # lnum
+    struct.pack_into(">Q", peb, 2048 + 48, 1)  # sqnum
+    peb[4096 : 4096 + len(ubifs_stream)] = ubifs_stream
+
+    ubi_path = tmp_path / "flash.ubi"
+    ubi_path.write_bytes(bytes(peb))
+    res_ubi = extractor.extract(ubi_path, tmp_path / "out_ubi", settings)
+    assert any(fs.startswith("ubifs@") for fs in res_ubi.filesystems_detected)
+    ubi_files = list(res_ubi.extracted_dir.rglob("zigbee.conf"))
+    assert len(ubi_files) == 1 and ubi_files[0].read_bytes() == payload
+
+    # Verify archive discovery recognizes all three inside a ZIP
+    pkg_zip = tmp_path / "iot_multi_fs.zip"
+    pkg_zip.write_bytes(
+        _make_zip(
+            [
+                ("a/fs.cramfs", cramfs_bytes, None, 0),
+                ("b/fs.ext4", bytes(img), None, 0),
+                ("c/fs.ubi", bytes(peb), None, 0),
+            ]
+        )
+    )
+    arch_res = preprocess_archive_in_process(
+        pkg_zip, tmp_path / "stage_multi_fs", settings.archive_limits, detected_format="zip"
+    )
+    fmts = {c.detected_format for c in arch_res.candidates}
+    assert fmts == {"cramfs", "extfs", "ubifs"}
+
+
+def test_iot_checks_and_informational_device_class_tagging(tmp_path: Path, monkeypatch) -> None:
+    """New IoT checks fire with masking; device_class highlights without hiding checks or changing scores."""
+    from fastapi.testclient import TestClient
+    from backend.main import app
+
+    sqfs = build_squashfs_v4(
+        {
+            "etc/iot.conf": (
+                b"mqtt_password = SuperMqttSecret99\n"
+                b"mqtt_url = mqtt://iotuser:UriSecretPass@broker.local:1883\n"
+                b"cloud_secret = TuyaRealSecret12345\n"
+                b"cloud_key = changeme\n"
+                b"ble_ltk = deadbeef01020304\n"
+                b"rtsp_url = rtsp://admin:cam12345@127.0.0.1:554/h264\n"
+                b"ota_url = http://ota.example.com/fw.bin\n"
+                b"verify_signature = 0\n"
+                b"uart_debug = 1\n"
+            ),
+            "etc/init.d/S99adb": b"#!/bin/sh\nadbd &\n",
+            "etc/router.conf": b"option enable_telnet '1'\n",
+        }
+    )
+
+    monkeypatch.setenv("IRONROOT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("IRONROOT_EXTRACTOR_MODE", "python_static")
+    monkeypatch.setenv("IRONROOT_SYNC_PIPELINE", "1")
+
+    with TestClient(app) as client:
+        bad = client.post(
+            "/api/scans",
+            files={"file": ("cam.img", sqfs, "application/octet-stream")},
+            data={"device_class": "toaster"},
+        )
+        assert bad.status_code == 400
+
+        r_none = client.post(
+            "/api/scans",
+            files={"file": ("cam.img", sqfs, "application/octet-stream")},
+        )
+        r_cam = client.post(
+            "/api/scans",
+            files={"file": ("cam.img", sqfs, "application/octet-stream")},
+            data={"device_class": "camera"},
+        )
+        assert r_none.status_code == 202 and r_cam.status_code == 202
+        b_none = r_none.json()
+        b_cam = r_cam.json()
+        assert b_cam["device_class"] == "camera"
+
+        f_none = client.get(f"/api/scans/{b_none['scan_id']}/findings").json()["findings"]
+        f_cam = client.get(f"/api/scans/{b_cam['scan_id']}/findings").json()["findings"]
+
+        # Exact same checks run and exact same severity/confidence/priority tuples emitted.
+        sig_none = sorted((f["category"], f["severity"], f["confidence"], str(f["priority"]), f["evidence"]) for f in f_none)
+        sig_cam = sorted((f["category"], f["severity"], f["confidence"], str(f["priority"]), f["evidence"]) for f in f_cam)
+        assert sig_none == sig_cam
+
+        joined_ev = "\n".join(f["evidence"] for f in f_cam)
+        assert "SuperMqttSecret99" not in joined_ev
+        assert "UriSecretPass" not in joined_ev
+        assert "TuyaRealSecret12345" not in joined_ev
+        assert "deadbeef01020304" not in joined_ev
+        assert "cloud_key=" not in joined_ev  # placeholder ignored
+        assert "MQTT broker credential" in joined_ev
+        assert "IoT cloud/API secret" in joined_ev
+        assert "device-pairing/radio pre-shared key" in joined_ev
+        assert "RTSP" in joined_ev
+        assert "unencrypted HTTP" in joined_ev
+        assert "signature" in joined_ev.lower()
+        assert "uart_debug" in joined_ev
+        assert "adbd" in joined_ev
+        assert "telnet" in joined_ev.lower()  # router check still ran!
+        assert any(f["device_class_highlighted"] for f in f_cam)
+        assert not any(f["device_class_highlighted"] for f in f_none)

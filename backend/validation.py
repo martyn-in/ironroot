@@ -443,6 +443,133 @@ def _build_elf64_x64() -> bytes:
     return ehdr + phdr
 
 
+def _build_cramfs_le(tree: dict[str, bytes]) -> bytes:
+    """Build a minimal valid little-endian CramFS image for static extraction benchmarks."""
+    def _pack_inode(mode: int, size: int, namelen_bytes: int, offset_bytes: int) -> bytes:
+        w0 = (mode & 0xFFFF)
+        w1 = (size & 0xFFFFFF)
+        w2 = ((namelen_bytes >> 2) & 0x3F) | (((offset_bytes >> 2) & 0x03FFFFFF) << 6)
+        return struct.pack("<3I", w0, w1, w2)
+
+    def _pad4(b: bytes) -> bytes:
+        rem = len(b) % 4
+        return b if rem == 0 else b + (b"\x00" * (4 - rem))
+
+    root: dict[str, object] = {}
+    for raw_path, content in tree.items():
+        parts = [p for p in raw_path.split("/") if p]
+        cur = root
+        for part in parts[:-1]:
+            cur = cur.setdefault(part, {})  # type: ignore[assignment]
+        cur[parts[-1]] = content
+
+    # Reserve 64-byte superblock + 12-byte root inode = 76 bytes.
+    dir_blob = bytearray()
+    data_blob = bytearray()
+    # Two-pass layout: place all directory tables starting at 76, file blocks right after.
+    dir_entries_spec: list[tuple[str, int, int, bytes, object]] = []
+
+    def _collect_dir(node: dict[str, object]) -> int:
+        my_idx = len(dir_entries_spec)
+        # Placeholder slot (filled below after recursive sizing)
+        dir_entries_spec.append(("", 0, 0, b"", node))
+        return my_idx
+
+    _collect_dir(root)
+    idx = 0
+    while idx < len(dir_entries_spec):
+        node = dir_entries_spec[idx][4]
+        assert isinstance(node, dict)
+        for name, val in sorted(node.items()):
+            if isinstance(val, dict):
+                _collect_dir(val)
+        idx += 1
+
+    # Compute directory entry offsets iteratively.
+    dir_offsets: dict[int, tuple[int, int]] = {}
+    cur_dir_off = 76
+    for i, (_p, _o, _s, _b, node) in enumerate(dir_entries_spec):
+        assert isinstance(node, dict)
+        dsize = sum(12 + len(_pad4(name.encode("utf-8"))) for name in node)
+        dir_offsets[i] = (cur_dir_off, dsize)
+        cur_dir_off += dsize
+
+    data_base = cur_dir_off
+    node_to_idx = {id(spec[4]): i for i, spec in enumerate(dir_entries_spec)}
+
+    for i, (_p, _o, _s, _b, node) in enumerate(dir_entries_spec):
+        assert isinstance(node, dict)
+        for name, val in sorted(node.items()):
+            name_b = _pad4(name.encode("utf-8"))
+            if isinstance(val, dict):
+                c_off, c_size = dir_offsets[node_to_idx[id(val)]]
+                dir_blob.extend(_pack_inode(stat.S_IFDIR | 0o755, c_size, len(name_b), c_off))
+                dir_blob.extend(name_b)
+            else:
+                assert isinstance(val, bytes)
+                file_off = data_base + len(data_blob)
+                nblocks = (len(val) + 4095) // 4096 if val else 0
+                ptr_table_len = nblocks * 4
+                blk_datas: list[bytes] = []
+                for pos in range(0, len(val), 4096):
+                    blk_datas.append(zlib.compress(val[pos : pos + 4096]))
+                end_cursor = file_off + ptr_table_len
+                ptrs: list[int] = []
+                for comp in blk_datas:
+                    end_cursor += len(comp)
+                    ptrs.append(end_cursor)
+                for p in ptrs:
+                    data_blob.extend(struct.pack("<I", p))
+                for comp in blk_datas:
+                    data_blob.extend(comp)
+                if len(data_blob) % 4 != 0:
+                    data_blob.extend(b"\x00" * (4 - (len(data_blob) % 4)))
+                dir_blob.extend(_pack_inode(stat.S_IFREG | 0o644, len(val), len(name_b), file_off))
+                dir_blob.extend(name_b)
+
+    root_off, root_size = dir_offsets[0]
+    body = _pack_inode(stat.S_IFDIR | 0o755, root_size, 0, root_off) + bytes(dir_blob) + bytes(data_blob)
+    total_size = 64 + len(body)
+    sb = struct.pack(
+        "<4I16s16s16s",
+        0x28CD3D45,
+        total_size,
+        0,
+        0,
+        b"Compressed ROMFS",
+        b"\x00" * 16,
+        b"IronRootIoT\x00\x00\x00\x00\x00",
+    )
+    return sb + body
+
+
+def _is_expected_iot_camera_hub_case(f: Finding) -> bool:
+    ev = f.evidence.lower()
+    if f.category == "secrets":
+        return any(
+            tok in ev
+            for tok in ("mqtt broker credential", "iot cloud/api secret", "device-pairing/radio pre-shared key")
+        )
+    if f.category == "insecure_config":
+        return any(
+            tok in ev
+            for tok in (
+                "rtsp stream credentials",
+                "adb network/debug daemon",
+                "ota firmware update signature",
+                "ota firmware update configured over unencrypted http",
+            )
+        )
+    if f.category == "binary_analysis":
+        return "adbd" in ev
+    if f.category == "yara_pattern":
+        return (
+            "indicator_iot_pairing_or_cloud_credential_strings" in ev
+            or "indicator_insecure_ota_update_pattern" in ev
+        )
+    return False
+
+
 def _is_expected_clean(_f: Finding) -> bool:
     return False
 
@@ -683,6 +810,31 @@ def run_labeled_validation(base_settings: Settings) -> dict[str, object]:
             _is_expected_components_elf_case,
             (),
         ),
+        (
+            "iot_camera_hub_cramfs",
+            "iot_camera_hub.cramfs",
+            _build_cramfs_le(
+                {
+                    "etc/mqtt.conf": (
+                        b"mqtt_password = CamBrokerPass88\n"
+                        b"cloud_secret = TuyaCloudSecret9912\n"
+                        b"zigbee_network_key = 9a8b7c6d5e4f1122\n"
+                    ),
+                    "etc/rtsp.conf": (
+                        b"rtsp_url = rtsp://admin:admin@127.0.0.1:554/stream1\n"
+                        b"rtsp_auth = off\n"
+                    ),
+                    "etc/ota.conf": (
+                        b"ota_url = http://ota.iot-vendor.example/fw.bin\n"
+                        b"verify_signature = false\n"
+                    ),
+                    "etc/init.d/rcS": b"#!/bin/sh\nadbd &\n",
+                    "etc/device_info.conf": b"model = DemoCam-Pro\nregion = US\n",
+                }
+            ),
+            _is_expected_iot_camera_hub_case,
+            ("etc/device_info.conf",),
+        ),
     ]
 
     total_tp = 0
@@ -810,9 +962,9 @@ def run_labeled_validation(base_settings: Settings) -> dict[str, object]:
         "executed_at": utc_now_iso(),
         "benchmark_dataset": {
             "description": (
-                "Controlled synthetic labelled benchmark (3 firmware fixtures: clean CPIO baseline, "
-                "secrets/config SquashFS.gz, multi-arch ARM/MIPS/x64 ELF + CVE SquashFS) plus a "
-                "separate 20-binary ML-vs-baseline evaluation dataset."
+                "Controlled synthetic labelled benchmark (4 firmware fixtures: clean CPIO baseline, "
+                "router secrets/config SquashFS.gz, multi-arch ARM/MIPS/x64 ELF + CVE SquashFS, and "
+                "non-router IoT camera/hub CramFS) plus a separate 20-binary ML-vs-baseline evaluation dataset."
             ),
             "firmware_cases": len(cases_spec),
             "ml_binaries": 20,

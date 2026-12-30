@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS scans (
     sha256 TEXT NOT NULL,
     file_size INTEGER NOT NULL,
     device_info TEXT,
+    device_class TEXT,
     status TEXT NOT NULL CHECK (
         status IN (
             'queued',
@@ -109,6 +110,7 @@ CREATE TABLE IF NOT EXISTS findings (
     remediation TEXT NOT NULL,
     remediation_checklist TEXT NOT NULL DEFAULT '[]',
     verification_steps TEXT NOT NULL DEFAULT '[]',
+    device_class_highlighted INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     FOREIGN KEY (scan_id) REFERENCES scans(scan_id) ON DELETE CASCADE
 );

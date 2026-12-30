@@ -157,24 +157,100 @@ def compute_priority_reason(finding: Finding, priority: str) -> str:
     return f"{base}."
 
 
-def finding_sort_key(finding: Finding) -> tuple[int, int, int, str, str, str]:
-    """Deterministic ordering independent of scan_id: priority, severity, confidence, category, evidence."""
+_DEVICE_CLASS_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "camera": (
+        "rtsp",
+        "onvif",
+        "mqtt",
+        "cloud",
+        "tuya",
+        "ota",
+        "verify_signature",
+        "adbd",
+        "uart",
+        "dav",
+        "private key",
+        "password",
+    ),
+    "smart-plug": (
+        "mqtt",
+        "cloud",
+        "tuya",
+        "ble",
+        "bluetooth",
+        "zigbee",
+        "pairing",
+        "matter",
+        "ota",
+        "verify_signature",
+        "weak cryptographic",
+    ),
+    "hub": (
+        "zigbee",
+        "ble",
+        "bluetooth",
+        "thread",
+        "matter",
+        "pairing",
+        "mqtt",
+        "cloud",
+        "ota",
+        "adbd",
+        "uart",
+        "telnet",
+    ),
+    "router": (
+        "telnet",
+        "dropbear",
+        "dnsmasq",
+        "miniupnpd",
+        "snmp",
+        "wep",
+        "ssh",
+        "busybox",
+        "redirect_https",
+        "ota",
+    ),
+}
+
+
+def is_highlighted_for_device_class(finding: Finding, device_class: str | None) -> bool:
+    """Purely informational highlight indicator; never alters severity, confidence, or priority."""
+    if not device_class or device_class == "other":
+        return False
+    kws = _DEVICE_CLASS_KEYWORDS.get(device_class)
+    if not kws:
+        return False
+    ev = finding.evidence.lower()
+    return any(kw in ev for kw in kws)
+
+
+def finding_sort_key(finding: Finding) -> tuple[int, int, int, int, str, str, str]:
+    """Deterministic ordering independent of scan_id; highlights float within equal priority buckets."""
     prio_rank = _PRIORITY_RANK.get(str(finding.priority), 4)
     sev_rank = _SEVERITY_RANK.get(finding.severity, 5)
     conf_rank = _CONFIDENCE_RANK.get(finding.confidence, 3)
-    return (prio_rank, sev_rank, conf_rank, finding.category, finding.evidence, finding.finding_id)
+    hl_rank = 0 if finding.device_class_highlighted else 1
+    return (prio_rank, sev_rank, conf_rank, hl_rank, finding.category, finding.evidence, finding.finding_id)
 
 
 class RiskScoringEngine:
     """Assigns review priority and reasoning while keeping severity, confidence, and priority separate."""
 
-    def score(self, findings: list[Finding]) -> list[Finding]:
+    def score(self, findings: list[Finding], device_class: str | None = None) -> list[Finding]:
         prioritized: list[Finding] = []
         for finding in findings:
             priority = compute_priority(finding)
             reason = finding.priority_reason or compute_priority_reason(finding, priority)
+            highlighted = is_highlighted_for_device_class(finding, device_class)
             prioritized.append(
-                finding.model_copy(update={"priority": priority, "priority_reason": reason})
+                finding.model_copy(
+                    update={
+                        "priority": priority,
+                        "priority_reason": reason,
+                        "device_class_highlighted": highlighted,
+                    }
+                )
             )
         prioritized.sort(key=finding_sort_key)
         return prioritized

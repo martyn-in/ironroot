@@ -28,6 +28,7 @@ from backend.scanners.risk_scoring import finding_sort_key
 _ALLOWED_SCAN_UPDATE_FIELDS = frozenset(
     {
         "device_info",
+        "device_class",
         "status",
         "progress",
         "stage_message",
@@ -86,6 +87,7 @@ def create_scan(
     sha256: str,
     file_size: int,
     device_info: Optional[str] = None,
+    device_class: Optional[str] = None,
 ) -> ScanRecord:
     """Insert a new queued scan record."""
     created_at = utc_now_iso()
@@ -93,11 +95,11 @@ def create_scan(
         conn.execute(
             """
             INSERT INTO scans (
-                scan_id, filename, sha256, file_size, device_info,
+                scan_id, filename, sha256, file_size, device_info, device_class,
                 status, progress, stage_message, created_at
-            ) VALUES (?, ?, ?, ?, ?, 'queued', 0, 'Queued for extraction', ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, 'queued', 0, 'Queued for extraction', ?)
             """,
-            (scan_id, filename, sha256, file_size, device_info, created_at),
+            (scan_id, filename, sha256, file_size, device_info, device_class, created_at),
         )
     record = get_scan(db_path, scan_id)
     assert record is not None
@@ -239,6 +241,7 @@ def get_scan(db_path: Path, scan_id: str) -> Optional[ScanRecord]:
         sha256=row["sha256"],
         file_size=row["file_size"],
         device_info=row["device_info"],
+        device_class=row["device_class"] if "device_class" in keys else None,
         status=row["status"],
         progress=row["progress"],
         stage_message=row["stage_message"],
@@ -427,8 +430,8 @@ def save_findings(db_path: Path, scan_id: str, findings: list[Finding]) -> None:
                 INSERT INTO findings (
                     finding_id, scan_id, category, severity, confidence,
                     priority, priority_reason, evidence, status, remediation,
-                    remediation_checklist, verification_steps, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    remediation_checklist, verification_steps, device_class_highlighted, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -444,6 +447,7 @@ def save_findings(db_path: Path, scan_id: str, findings: list[Finding]) -> None:
                         f.remediation,
                         json.dumps(f.remediation_checklist),
                         json.dumps(f.verification_steps),
+                        1 if f.device_class_highlighted else 0,
                         now,
                     )
                     for f in findings
@@ -482,7 +486,7 @@ def list_findings(
             f"""
             SELECT finding_id, scan_id, category, severity, confidence,
                    priority, priority_reason, evidence, status, remediation,
-                   remediation_checklist, verification_steps
+                   remediation_checklist, verification_steps, device_class_highlighted
             FROM findings
             WHERE {where_sql}
             ORDER BY finding_id ASC
@@ -507,6 +511,9 @@ def list_findings(
             ),
             verification_steps=_parse_str_list(
                 r["verification_steps"] if "verification_steps" in r.keys() else "[]"
+            ),
+            device_class_highlighted=bool(
+                r["device_class_highlighted"] if "device_class_highlighted" in r.keys() else 0
             ),
         )
         for r in rows

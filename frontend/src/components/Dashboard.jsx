@@ -31,11 +31,19 @@ import {
 /* -------------------------------------------------------------------------- */
 
 const FIRMWARE_EXT = [".bin", ".img", ".dav", ".trx", ".chk", ".rom", ".fw", ".gz", ".img.gz"];
-const MORE_FIRMWARE_EXT = ".upg, .stk, .dlf, .fwp, .rfw, .bix, .rmt, .enc, .sqsh, .squashfs, .jffs2, .cpio, .xz, .bz2, .lzma, .zst, .bin.gz, .img.xz, .bin.xz, .img.bz2, .bin.bz2";
+const MORE_FIRMWARE_EXT = ".cramfs, .ubi, .ubifs, .ext4, .ext3, .ext2, .upg, .stk, .dlf, .fwp, .rfw, .bix, .rmt, .enc, .sqsh, .squashfs, .jffs2, .cpio, .xz, .bz2, .lzma, .zst, .bin.gz, .img.xz, .bin.xz, .img.bz2, .bin.bz2";
+const DEVICE_CLASS_OPTIONS = [
+  { id: "", label: "Unspecified" },
+  { id: "router", label: "Router" },
+  { id: "camera", label: "Camera" },
+  { id: "smart-plug", label: "Smart Plug" },
+  { id: "hub", label: "Hub" },
+  { id: "other", label: "Other" },
+];
 const ARCHIVE_EXT = [".rar", ".zip", ".7z", ".tar.gz", ".tgz"];
 const ALLOWED_EXT = [
   ".img.gz", ".bin.gz", ".img.xz", ".bin.xz", ".img.bz2", ".bin.bz2", ".tar.gz", ".tgz",
-  ".squashfs", ".jffs2", ".sqsh", ".cpio", ".lzma",
+  ".squashfs", ".cramfs", ".ubifs", ".jffs2", ".sqsh", ".cpio", ".lzma", ".ext4", ".ext3", ".ext2", ".ubi",
   ".bin", ".img", ".dav", ".trx", ".chk", ".rom", ".fw", ".fwp", ".rfw", ".upg",
   ".stk", ".dlf", ".bix", ".rmt", ".enc", ".gz", ".xz", ".bz2", ".zst",
   ".rar", ".zip", ".7z",
@@ -640,6 +648,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
   const inputRef = useRef(null);
   const [selectedFile, setSelectedFile] = useState(null);
   const [deviceInfo, setDeviceInfo] = useState("");
+  const [deviceClass, setDeviceClass] = useState("");
   const [dragActive, setDragActive] = useState(false);
   const [error, setError] = useState("");
 
@@ -677,7 +686,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
     }
     setError("");
     try {
-      await onUpload(selectedFile, deviceInfo);
+      await onUpload(selectedFile, deviceInfo, deviceClass);
     } catch (err) {
       setError(err.message || "Upload failed.");
     }
@@ -751,7 +760,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
             <input
               ref={inputRef}
               type="file"
-              accept=".bin,.img,.dav,.trx,.chk,.rom,.fw,.fwp,.rfw,.upg,.stk,.dlf,.bix,.rmt,.enc,.sqsh,.squashfs,.jffs2,.cpio,.gz,.xz,.bz2,.lzma,.zst,.rar,.zip,.7z,.tgz,.tar.gz"
+              accept=".bin,.img,.dav,.trx,.chk,.rom,.fw,.fwp,.rfw,.upg,.stk,.dlf,.bix,.rmt,.enc,.sqsh,.squashfs,.cramfs,.jffs2,.ubi,.ubifs,.ext4,.ext3,.ext2,.cpio,.gz,.xz,.bz2,.lzma,.zst,.rar,.zip,.7z,.tgz,.tar.gz"
               className="hidden"
               onChange={(e) => pickFile(e.target.files?.[0])}
             />
@@ -846,7 +855,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
                   title={`Also accepted: ${MORE_FIRMWARE_EXT}`}
                   className="rounded-full bg-[#F4E8D8]/70 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#514842] ring-1 ring-[#CDBFAE]/60"
                 >
-                  +21 more
+                  +27 more
                 </span>
               </div>
             </div>
@@ -891,9 +900,37 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
               maxLength={200}
               value={deviceInfo}
               onChange={(e) => setDeviceInfo(e.target.value)}
-              placeholder="e.g., OpenWrt x86 squashfs-combined or DVRF v0.3 MIPS"
+              placeholder="e.g., OpenWrt x86 squashfs-combined, IP camera .dav, or smart plug hub"
               className="glass-inset mt-1.5 w-full rounded-xl px-4 py-2.5 text-xs text-[#211E1D] placeholder-[#514842]/50 outline-none transition focus:bg-white/65 focus:ring-2 focus:ring-[#514842]/40"
             />
+          </div>
+
+          <div className="mt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#211E1D]">
+                Device class <span className="font-normal text-[#514842]/65">(optional · informational)</span>
+              </span>
+              <span className="text-[10px] text-[#514842]/75">All checks always run</span>
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {DEVICE_CLASS_OPTIONS.map((opt) => {
+                const active = deviceClass === opt.id;
+                return (
+                  <button
+                    key={opt.id || "unspecified"}
+                    type="button"
+                    onClick={() => setDeviceClass(opt.id)}
+                    className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                      active
+                        ? "bg-[#211E1D] text-white shadow-sm"
+                        : "glass-inset text-[#514842] hover:bg-white/60 hover:text-[#211E1D]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {isSubmitting && uploadStage && (
@@ -1212,6 +1249,7 @@ export default function Dashboard() {
   const [activeSeverity, setActiveSeverity] = useState(null);
   const [priorityFilter, setPriorityFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [focusOnly, setFocusOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedFindingId, setSelectedFindingId] = useState(null);
   const [checkedSteps, setCheckedSteps] = useState({});
@@ -1290,7 +1328,7 @@ export default function Dashboard() {
     };
   }, [scan?.scan_id, scan?.status, inlineFindings]);
 
-  async function handleUpload(file, deviceInfo) {
+  async function handleUpload(file, deviceInfo, deviceClass) {
     setIsUploading(true);
     setUploadStage("Preparing upload...");
     setPollError("");
@@ -1302,9 +1340,10 @@ export default function Dashboard() {
     setActiveSeverity(null);
     setPriorityFilter("");
     setStatusFilter("");
+    setFocusOnly(false);
     setSearchQuery("");
     try {
-      const created = await uploadFirmware(file, deviceInfo, (msg) => setUploadStage(msg));
+      const created = await uploadFirmware(file, deviceInfo, (msg) => setUploadStage(msg), deviceClass);
       setScan(created);
       if (Array.isArray(created.findings)) {
         setInlineFindings(created.findings);
@@ -1343,6 +1382,7 @@ export default function Dashboard() {
     setActiveSeverity(null);
     setPriorityFilter("");
     setStatusFilter("");
+    setFocusOnly(false);
     setSearchQuery("");
     setHoveredInvLabel(null);
   }
@@ -1388,13 +1428,14 @@ export default function Dashboard() {
       if (activeSeverity && f.severity !== activeSeverity) return false;
       if (priorityFilter && !String(f.priority || "").startsWith(priorityFilter)) return false;
       if (statusFilter && f.status !== statusFilter) return false;
+      if (focusOnly && !f.device_class_highlighted) return false;
       if (q) {
         const hay = `${f.finding_id} ${f.category} ${f.severity} ${f.confidence} ${f.priority} ${f.evidence} ${f.remediation}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [findings, activeTab, activeSeverity, priorityFilter, statusFilter, searchQuery]);
+  }, [findings, activeTab, activeSeverity, priorityFilter, statusFilter, focusOnly, searchQuery]);
 
   // Keep right-side inspector populated automatically when filtered findings exist.
   useEffect(() => {
@@ -1623,6 +1664,14 @@ export default function Dashboard() {
                       <>
                         <span>·</span>
                         <span>{scan.device_info}</span>
+                      </>
+                    )}
+                    {scan.device_class && (
+                      <>
+                        <span>·</span>
+                        <span className="rounded-full bg-[#0C675E]/15 px-2 py-0.5 text-[10px] font-bold capitalize text-[#084C45]">
+                          {scan.device_class}
+                        </span>
                       </>
                     )}
                   </div>
@@ -2137,6 +2186,20 @@ export default function Dashboard() {
                           <option value="verified">Verified</option>
                         </select>
 
+                        {scan?.device_class && scan.device_class !== "other" && (
+                          <button
+                            type="button"
+                            onClick={() => setFocusOnly((v) => !v)}
+                            className={`rounded-xl px-3 py-1.5 text-xs font-semibold capitalize transition ${
+                              focusOnly
+                                ? "bg-[#0C675E] text-white"
+                                : "glass-inset text-[#084C45] hover:bg-[#DDF2E9]/70"
+                            }`}
+                          >
+                            {focusOnly ? `Only ${scan.device_class} focus ✓` : `${scan.device_class} focus`}
+                          </button>
+                        )}
+
                         {activeSeverity && (
                           <button
                             type="button"
@@ -2224,6 +2287,11 @@ export default function Dashboard() {
                                         <span className="text-[11px] font-semibold text-[#514842]">
                                           {CATEGORY_LABEL[f.category] || f.category}
                                         </span>
+                                        {f.device_class_highlighted && scan?.device_class && (
+                                          <span className="rounded-full bg-[#DDF2E9]/90 px-2 py-0.5 text-[9px] font-bold capitalize text-[#084C45] ring-1 ring-[#0C675E]/25">
+                                            {scan.device_class} focus
+                                          </span>
+                                        )}
                                         <span className="ml-auto text-[10px] font-medium capitalize text-[#514842]/75">
                                           conf: {f.confidence}
                                         </span>

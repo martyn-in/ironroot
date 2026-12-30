@@ -65,6 +65,19 @@ _ASSIGNED_TOKEN_RE = re.compile(
 )
 _AWS_KEY_RE = re.compile(r"\b(AKIA[0-9A-Z]{16})\b")
 _GH_TOKEN_RE = re.compile(r"\b(ghp_[A-Za-z0-9]{20,})\b")
+_GOOGLE_API_KEY_RE = re.compile(r"\b(AIza[0-9A-Za-z_-]{35})\b")
+_MQTT_CRED_RE = re.compile(
+    r"""(?i)\b(mqtt_pass(?:word)?|mqtt_secret|mqtt_token|broker_pass(?:word)?|broker_secret)\b\s*(?:=|:|\s)\s*["']?([^"'\s;#\r\n]+)["']?"""
+)
+_MQTT_URL_CRED_RE = re.compile(
+    r"""(?i)\b(mqtts?://)([^:\s/@"']+):([^@\s"']+)@"""
+)
+_IOT_CLOUD_KEY_RE = re.compile(
+    r"""(?i)\b(tuya_secret|tuya_key|cloud_secret|cloud_key|cloud_token|device_secret|product_secret|iot_key|firebase_key|azure_sas|SharedAccessKey)\b\s*(?:=|:)\s*["']?([^"'\s;#\r\n]+)["']?"""
+)
+_PAIRING_KEY_RE = re.compile(
+    r"""(?i)\b(ble_passkey|ble_ltk|bt_pin|bluetooth_pin|pairing_pin|pairing_key|zigbee_key|zigbee_network_key|zigbee_link_key|zstack_key|matter_pin|setup_pincode|thread_network_key|lora_appkey)\b\s*(?:=|:|\s)\s*["']?([^"'\s;#\r\n]+)["']?"""
+)
 
 # Insecure configuration regexes
 _CONFIG_RULES: tuple[tuple[str, re.Pattern[str], FindingSeverity, FindingConfidence, str, str, str], ...] = (
@@ -131,6 +144,61 @@ _CONFIG_RULES: tuple[tuple[str, re.Pattern[str], FindingSeverity, FindingConfide
         "P3",
         "World-writable file permissions or permissive umask configured",
         "Apply least-privilege permissions (for example 0644/0600 for configs and 0755/0700 for directories/scripts) and avoid umask 000.",
+    ),
+    (
+        "rtsp_default_or_unauth",
+        re.compile(
+            r"""(?i)(?:\brtsp://(?:admin|root|user|guest):[^@\s"']+@|\b(?:rtsp|onvif)_auth\s*[:=]\s*["']?(?:0|false|off|none|disabled)["']?)"""
+        ),
+        "high",
+        "high",
+        "P2",
+        "Default RTSP stream credentials or disabled RTSP/ONVIF authentication",
+        "Require unique per-device RTSP/ONVIF credentials, disable anonymous stream access, and avoid embedding default stream URLs with passwords.",
+    ),
+    (
+        "adb_debug_enabled",
+        re.compile(
+            r"""(?i)(?:\bservice\.adb\.tcp\.port\s*[:=]\s*["']?\d+|\bpersist\.service\.adb\.enable\s*[:=]\s*["']?1|\bro\.adb\.secure\s*[:=]\s*["']?0|\badbd\b)"""
+        ),
+        "high",
+        "high",
+        "P2",
+        "ADB network/debug daemon indicator enabled",
+        "Disable ADB in production IoT firmware builds and enforce authenticated, disabled-by-default service access.",
+    ),
+    (
+        "uart_debug_shell",
+        re.compile(
+            r"""(?i)(?:\b(?:console|ttyS\d+|ttyAMA\d+|ttyUSB\d+)::(?:respawn|askfirst):.*(?:/bin/sh|/bin/ash|/bin/bash)|\buart_debug\s*[:=]\s*["']?(?:1|true|on|yes)["']?)"""
+        ),
+        "medium",
+        "medium",
+        "P3",
+        "Interactive UART serial debug shell or uart_debug enabled",
+        "Disable unauthenticated serial console shells in production images or require console login and hardware-level access restrictions.",
+    ),
+    (
+        "ota_signature_verification_disabled",
+        re.compile(
+            r"""(?i)(?:\b(?:verify_signature|ota_verify|check_signature|sig_verify|verify_fw)\s*[:=]\s*["']?(?:0|false|off|no)["']?|\bskip_verify\s*[:=]\s*["']?(?:1|true|on|yes)["']?|\b(?:curl\s+[^#\n]*(?:-k|--insecure)|wget\s+[^#\n]*--no-check-certificate)[^#\n]*(?:ota|firmware|upgrade|update|sysupgrade|mtd))"""
+        ),
+        "high",
+        "high",
+        "P2",
+        "OTA firmware update signature or TLS verification disabled",
+        "Verify cryptographic firmware signatures (e.g. Ed25519/ECDSA/RSA-PSS) and strict TLS certificate validation before flashing any OTA image.",
+    ),
+    (
+        "ota_unencrypted_http",
+        re.compile(
+            r"""(?i)\b(?:ota_url|firmware_url|upgrade_url|update_url|update_server|fw_url)\s*[:=]\s*["']?http://"""
+        ),
+        "high",
+        "medium",
+        "P2",
+        "OTA firmware update configured over unencrypted HTTP",
+        "Serve firmware updates exclusively over HTTPS with strict certificate pinning/validation alongside signed image verification.",
     ),
 )
 
@@ -367,6 +435,82 @@ class SecretsConfigScanner:
                         "P2",
                         f"{rel_path}:{lineno}: Possible GitHub personal access token detected ({mask_secret(raw_val)})",
                         "Revoke the token immediately and remove source-control tokens from firmware builds.",
+                    )
+
+                for match in _GOOGLE_API_KEY_RE.finditer(line):
+                    raw_val = match.group(1)
+                    emit(
+                        rel_path,
+                        "google_api_key",
+                        "secrets",
+                        "high",
+                        "high",
+                        "P2",
+                        f"{rel_path}:{lineno}: Possible Google/Firebase API key detected ({mask_secret(raw_val)})",
+                        "Rotate and restrict the API key by device/service scope; avoid shipping static cloud keys inside firmware images.",
+                    )
+
+                # 4b. IoT MQTT broker credentials
+                for match in _MQTT_CRED_RE.finditer(line):
+                    key_name, raw_val = match.group(1), match.group(2)
+                    if is_placeholder(raw_val) or len(raw_val) < 4:
+                        continue
+                    emit(
+                        rel_path,
+                        f"mqtt_credential_{key_name.lower()}",
+                        "secrets",
+                        "high",
+                        "medium",
+                        "P2",
+                        f"{rel_path}:{lineno}: Hardcoded MQTT broker credential {key_name}={mask_secret(raw_val)}",
+                        "Replace shared static MQTT credentials with unique per-device certificates or provisioned tokens.",
+                    )
+
+                for match in _MQTT_URL_CRED_RE.finditer(line):
+                    scheme, user, raw_pw = match.group(1), match.group(2), match.group(3)
+                    if is_placeholder(raw_pw):
+                        continue
+                    emit(
+                        rel_path,
+                        "mqtt_url_credential",
+                        "secrets",
+                        "high",
+                        "high",
+                        "P2",
+                        f"{rel_path}:{lineno}: Hardcoded credentials in MQTT URI ({scheme}{user}:{mask_secret(raw_pw)}@...)",
+                        "Remove embedded credentials from MQTT URIs and provision unique per-device authentication material.",
+                    )
+
+                # 4c. IoT cloud/device secrets
+                for match in _IOT_CLOUD_KEY_RE.finditer(line):
+                    key_name, raw_val = match.group(1), match.group(2)
+                    if is_placeholder(raw_val) or len(raw_val) < 8:
+                        continue
+                    emit(
+                        rel_path,
+                        f"iot_cloud_key_{key_name.lower()}",
+                        "secrets",
+                        "high",
+                        "medium",
+                        "P2",
+                        f"{rel_path}:{lineno}: Hardcoded IoT cloud/API secret {key_name}={mask_secret(raw_val)}",
+                        "Rotate the exposed vendor/cloud secret and move to per-device provisioning or short-lived token exchange.",
+                    )
+
+                # 4d. Hardcoded BLE / Bluetooth / Zigbee / Thread / Matter pairing keys
+                for match in _PAIRING_KEY_RE.finditer(line):
+                    key_name, raw_val = match.group(1), match.group(2)
+                    if is_placeholder(raw_val) or len(raw_val) < 4:
+                        continue
+                    emit(
+                        rel_path,
+                        f"iot_pairing_key_{key_name.lower()}",
+                        "secrets",
+                        "high",
+                        "medium",
+                        "P2",
+                        f"{rel_path}:{lineno}: Hardcoded device-pairing/radio pre-shared key {key_name}={mask_secret(raw_val)}",
+                        "Generate unique per-device pairing codes and rotate wireless network/link keys instead of embedding static shared keys.",
                     )
 
                 # 5. Insecure configuration rules
