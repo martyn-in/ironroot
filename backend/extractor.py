@@ -1520,7 +1520,11 @@ def _decompress_gzip_bounded(data: bytes, max_output: int) -> Optional[bytes]:
                     break
                 out.extend(chunk)
                 if len(out) > max_output:
-                    return None
+                    raise ExtractionError(
+                        f"Decompressed size exceeded maximum extraction limit of {max_output} bytes."
+                    )
+    except ExtractionError:
+        raise
     except Exception:
         # Preserve partial valid output only if nothing came out -> None.
         return bytes(out) if out and len(out) <= max_output else None
@@ -1788,8 +1792,12 @@ def _extract_cramfs_at(
                     if _safe_write_file(dest_root, rel_path, b"", budget):
                         extracted += 1
                     continue
-                if child_off < 76 or size > budget.remaining_bytes():
+                if child_off < 76:
                     continue
+                if size > budget.remaining_bytes():
+                    raise ExtractionError(
+                        f"Extraction exceeded maximum extracted size limit ({budget.max_bytes} bytes)."
+                    )
                 nblocks = (size + 4095) // 4096
                 ptr_table = offset + child_off
                 if ptr_table + nblocks * 4 > img_end:

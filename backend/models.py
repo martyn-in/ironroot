@@ -143,6 +143,7 @@ class ScanRecord(BaseModel):
     extractor_engine: Optional[str] = None
     isolation_mode: Optional[str] = None
     failed_stages: list[str] = Field(default_factory=list)
+    ml_skip_reason: Optional[str] = None
     extraction_attempted: bool = False
     extraction_succeeded: bool = False
     extracted_files_count: int = 0

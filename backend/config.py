@@ -102,9 +102,11 @@ class ArchiveLimits:
     max_single_file_size_bytes: int = 512 * _MB
     max_archive_files: int = 10_000
     max_archive_depth: int = 16
+    # Reserved for future recursive unpacking support; nested archives are currently rejected unconditionally.
     max_nested_archive_depth: int = 1
     max_compression_ratio: float = 200.0
     archive_timeout_seconds: int = 120
+    # Reserved for future recursive unpacking support; nested archives are currently rejected unconditionally.
     allow_nested_archives: bool = False
 
 

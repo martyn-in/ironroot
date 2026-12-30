@@ -2252,9 +2252,11 @@ export default function Dashboard() {
                               !priorityFilter &&
                               !statusFilter &&
                               !searchQuery.trim()
-                                ? (scan?.inventory_summary?.binary ?? 0) < 5
-                                  ? "ML triage skipped: fewer than 5 eligible binaries were found in this firmware (unsupervised Isolation Forest requires at least 5 binaries to form a peer baseline)."
-                                  : "No structural outlier binaries were flagged by Isolation Forest in this firmware."
+                                ? scan?.ml_skip_reason
+                                  ? scan.ml_skip_reason
+                                  : (scan?.inventory_summary?.binary ?? 0) < 5
+                                    ? "ML triage skipped: fewer than 5 eligible binaries were found in this firmware (unsupervised Isolation Forest requires at least 5 binaries to form a peer baseline)."
+                                    : "No structural outlier binaries were flagged by Isolation Forest in this firmware."
                                 : "No findings match the current filters."}
                             </div>
                           ) : (

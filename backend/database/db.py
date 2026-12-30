@@ -185,6 +185,8 @@ def _ensure_scans_optional_columns(conn: sqlite3.Connection) -> None:
     }
     if "device_class" not in existing_cols:
         conn.execute("ALTER TABLE scans ADD COLUMN device_class TEXT;")
+    if "ml_skip_reason" not in existing_cols:
+        conn.execute("ALTER TABLE scans ADD COLUMN ml_skip_reason TEXT;")
 
 
 def init_db(db_path: Path) -> None:

@@ -189,6 +189,10 @@ def _run_firmware_analysis(
     scanners = default_scanners()
     total_scanners = len(scanners)
     raw_findings, failed_stages = run_scanners_concurrent(scanners, context)
+    ml_skip_reason = next(
+        (getattr(sc, "last_skip_reason", None) for sc in scanners if sc.name == "ml_triage"),
+        None,
+    )
 
     # All-scanners-failed MUST transition to 'failed' (never 'partial' or 'completed').
     if total_scanners > 0 and len(failed_stages) >= total_scanners:
@@ -204,6 +208,7 @@ def _run_firmware_analysis(
             status="failed",
             progress=100,
             failed_stages=failed_stages,
+            ml_skip_reason=ml_skip_reason,
             error_message=summary_err,
             completed_at=utc_now_iso(),
             duration_seconds=duration,
@@ -217,6 +222,7 @@ def _run_firmware_analysis(
         scan_id,
         progress=82,
         failed_stages=failed_stages,
+        ml_skip_reason=ml_skip_reason,
         stage_message="Consolidating findings in SQLite...",
     )
     save_findings(cfg.db_path, scan_id, raw_findings)

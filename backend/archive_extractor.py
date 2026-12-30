@@ -750,15 +750,13 @@ class _BoundedFileSink:
             self._fh.close()
             os.chmod(self._target, 0o644)
             if _is_nested_archive_sample(self._rel_path, bytes(self._head)):
-                if (
-                    not self._writer.limits.allow_nested_archives
-                    or self._writer.nested_depth >= self._writer.limits.max_nested_archive_depth
-                ):
-                    self._target.unlink(missing_ok=True)
-                    raise ArchiveSecurityError(
-                        "nested_archive_rejected",
-                        f"Nested archive rejected by policy: {self._rel_path[:120]}",
-                    )
+                # allow_nested_archives and max_nested_archive_depth are reserved for future
+                # recursive unpacking support and are not currently enforced.
+                self._target.unlink(missing_ok=True)
+                raise ArchiveSecurityError(
+                    "nested_archive_rejected",
+                    f"Nested archive rejected unconditionally (recursive archive unpacking is not implemented): {self._rel_path[:120]}",
+                )
         except Exception:
             self._target.unlink(missing_ok=True)
             raise

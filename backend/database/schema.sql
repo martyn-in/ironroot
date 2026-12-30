@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS scans (
     extractor_engine TEXT,
     isolation_mode TEXT,
     failed_stages TEXT NOT NULL DEFAULT '[]',
+    ml_skip_reason TEXT,
     extraction_attempted INTEGER NOT NULL DEFAULT 0,
     extraction_succeeded INTEGER NOT NULL DEFAULT 0,
     extracted_files_count INTEGER NOT NULL DEFAULT 0,

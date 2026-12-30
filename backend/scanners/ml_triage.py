@@ -148,13 +148,45 @@ def rank_binaries_by_anomaly(context: ScanContext) -> list[dict[str, object]]:
     return ranked
 
 
+def count_eligible_binaries(context: ScanContext) -> int:
+    """Count non-empty binary files eligible for Isolation Forest triage."""
+    root_resolved = context.extracted_dir.resolve()
+    count = 0
+    for item in context.inventory:
+        if item.file_type != "binary" or item.size == 0:
+            continue
+        full_path = (context.extracted_dir / item.relative_path).resolve()
+        if not full_path.is_relative_to(root_resolved) or not full_path.is_file():
+            continue
+        count += 1
+    return count
+
+
 class MLTriageScanner:
     """Assigns unsupervised Isolation Forest anomaly review priorities to firmware binaries."""
 
     name = "ml_triage"
 
+    def __init__(self) -> None:
+        self.last_skip_reason: str | None = None
+
     def run(self, context: ScanContext) -> list[Finding]:
+        self.last_skip_reason = None
+        eligible_count = count_eligible_binaries(context)
+        if eligible_count < _MIN_BINARIES:
+            self.last_skip_reason = (
+                f"ML triage skipped: fewer than {_MIN_BINARIES} eligible binaries found "
+                f"({eligible_count} found)."
+            )
+            return []
+
         ranked = rank_binaries_by_anomaly(context)
+        if not ranked:
+            self.last_skip_reason = (
+                f"ML triage skipped: fewer than {_MIN_BINARIES} eligible binaries could be "
+                "analyzed."
+            )
+            return []
         flagged = [entry for entry in ranked if entry["predicted_outlier"]][:_MAX_FLAGGED]
 
         findings: list[Finding] = []
