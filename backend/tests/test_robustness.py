@@ -756,3 +756,54 @@ def test_section8_router_path_regression_no_iot_fps() -> None:
     assert router_tp == 36
     assert res["controlled_fpr"] == 0.0
     assert res["precision"] == 1.0
+
+
+def test_enametoolong_and_oserror_diagnostic_preservation(tmp_path: Path) -> None:
+    """ENAMETOOLONG must report extraction_io_error with errno/strerror, never corrupted_archive."""
+    import errno
+    from backend.archive_extractor import ArchiveError, ArchiveFormatError
+
+    limits = _default_limits()
+    expected_errno = f"[Errno {errno.ENAMETOOLONG}]"
+    expected_strerror = os.strerror(errno.ENAMETOOLONG)
+
+    # 1. Long filename (>255 bytes) -> open_file_writer()
+    z_file = tmp_path / "long_filename.zip"
+    z_file.write_bytes(_make_zip([("A" * 260 + ".bin", b"payload", None, 0)]))
+    with pytest.raises(ArchiveError) as exc_file:
+        preprocess_archive_in_process(z_file, tmp_path / "out_file", limits, detected_format="zip")
+    assert not isinstance(exc_file.value, ArchiveFormatError)
+    assert exc_file.value.failure_reason == "extraction_io_error"
+    assert expected_errno in exc_file.value.message
+    assert expected_strerror in exc_file.value.message
+    assert str(tmp_path) not in exc_file.value.message
+
+    # 2. Long parent directory (>255 bytes) -> _prepare_target() mkdir()
+    z_parent = tmp_path / "long_parent_dir.zip"
+    z_parent.write_bytes(_make_zip([("D" * 260 + "/fw.bin", b"payload", None, 0)]))
+    with pytest.raises(ArchiveError) as exc_parent:
+        preprocess_archive_in_process(z_parent, tmp_path / "out_parent", limits, detected_format="zip")
+    assert not isinstance(exc_parent.value, ArchiveFormatError)
+    assert exc_parent.value.failure_reason == "extraction_io_error"
+    assert expected_errno in exc_parent.value.message
+    assert expected_strerror in exc_parent.value.message
+    assert str(tmp_path) not in exc_parent.value.message
+
+    # 3. Explicit long directory entry (>255 bytes) -> ensure_dir() mkdir()
+    z_dir = tmp_path / "long_dir_entry.zip"
+    z_dir.write_bytes(_make_zip([("E" * 260 + "/", b"", None, 0), ("ok.bin", b"payload", None, 0)]))
+    with pytest.raises(ArchiveError) as exc_dir:
+        preprocess_archive_in_process(z_dir, tmp_path / "out_dir", limits, detected_format="zip")
+    assert not isinstance(exc_dir.value, ArchiveFormatError)
+    assert exc_dir.value.failure_reason == "extraction_io_error"
+    assert expected_errno in exc_dir.value.message
+    assert expected_strerror in exc_dir.value.message
+    assert str(tmp_path) not in exc_dir.value.message
+
+    # 4. Genuine corrupted ZIP stays classified as corrupted_archive.
+    z_bad = tmp_path / "corrupt.zip"
+    z_bad.write_bytes(b"PK\x03\x04\x14\x00corruptedgarbage")
+    with pytest.raises(ArchiveFormatError) as exc_bad:
+        preprocess_archive_in_process(z_bad, tmp_path / "out_bad", limits, detected_format="zip")
+    assert exc_bad.value.failure_reason == "corrupted_archive"
+

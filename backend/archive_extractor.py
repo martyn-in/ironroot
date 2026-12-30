@@ -193,6 +193,47 @@ class ArchiveIsolationUnavailableError(ArchiveError):
     """Raised when required Docker isolation or archive extraction backend is unavailable."""
 
 
+_ABS_POSIX_PATH_RE = re.compile(r"(?:^|(?<=[\s:'\"(=]))/(?:[^\s:'\"),;]+/)*([^\s:'\"),;]+)")
+_ABS_WIN_PATH_RE = re.compile(r"[A-Za-z]:\\(?:[^\\:\s'\"),;]+\\)*([^\\:\s'\"),;]+)")
+
+
+def _sanitize_os_error_detail(exc: OSError, *, rel_path: Optional[str] = None) -> str:
+    """Format OSError errno/strerror safely without leaking absolute host filesystem paths."""
+    if exc.errno is not None and exc.strerror:
+        detail = f"[Errno {exc.errno}] {exc.strerror}"
+    elif exc.strerror:
+        detail = exc.strerror
+    else:
+        raw = str(exc).strip() or type(exc).__name__
+        raw = _ABS_POSIX_PATH_RE.sub(lambda m: m.group(1), raw)
+        raw = _ABS_WIN_PATH_RE.sub(lambda m: m.group(1), raw)
+        detail = raw
+    if rel_path:
+        clean_rel = rel_path.replace("\\", "/").lstrip("/")[:120]
+        if clean_rel:
+            return f"{detail} ({clean_rel})"
+    return detail
+
+
+def _archive_error_from_oserror(
+    exc: OSError,
+    *,
+    context: str = "during extraction",
+    rel_path: Optional[str] = None,
+) -> ArchiveError:
+    """Classify OSError distinctly from archive corruption while preserving diagnostic detail."""
+    if exc.errno == errno.ENOSPC:
+        return ArchiveError(
+            "insufficient_temp_space",
+            "Ran out of temporary disk space during extraction. "
+            "Upload the inner firmware image directly or use a smaller archive.",
+        )
+    return ArchiveError(
+        "extraction_io_error",
+        f"I/O error {context}: {_sanitize_os_error_detail(exc, rel_path=rel_path)}",
+    )
+
+
 # ---------------------------------------------------------------------------
 # Data Models
 # ---------------------------------------------------------------------------
@@ -567,7 +608,10 @@ class BoundedArchiveWriter:
         self.total_files_written = 0
         self.total_dirs_created = 0
         self.warnings: list[str] = []
-        self.dest_root.mkdir(parents=True, exist_ok=True)
+        try:
+            self.dest_root.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise _archive_error_from_oserror(exc, context="creating extraction root") from exc
 
     def _prepare_target(self, rel_path: str) -> Path:
         target = safe_join_within(self.dest_root, rel_path)
@@ -578,25 +622,34 @@ class BoundedArchiveWriter:
             )
         rel_parts = target.relative_to(self.dest_root).parts
         cur = self.dest_root
-        for part in rel_parts[:-1]:
-            cur = cur / part
-            if cur.is_symlink():
+        try:
+            for part in rel_parts[:-1]:
+                cur = cur / part
+                if cur.is_symlink():
+                    raise ArchiveSecurityError(
+                        "symlink_rejected",
+                        "Detected symlink in extraction parent directory.",
+                    )
+                if not cur.exists():
+                    cur.mkdir(mode=0o755, exist_ok=True)
+                elif not cur.is_dir():
+                    raise ArchiveSecurityError(
+                        "conflicting_filename",
+                        "Extraction parent path is not a directory.",
+                    )
+            if target.is_symlink():
                 raise ArchiveSecurityError(
                     "symlink_rejected",
-                    "Detected symlink in extraction parent directory.",
+                    "Destination file path is a symlink.",
                 )
-            if not cur.exists():
-                cur.mkdir(mode=0o755, exist_ok=True)
-            elif not cur.is_dir():
-                raise ArchiveSecurityError(
-                    "conflicting_filename",
-                    "Extraction parent path is not a directory.",
-                )
-        if target.is_symlink():
-            raise ArchiveSecurityError(
-                "symlink_rejected",
-                "Destination file path is a symlink.",
-            )
+        except ArchiveError:
+            raise
+        except OSError as exc:
+            raise _archive_error_from_oserror(
+                exc,
+                context="preparing extraction directory",
+                rel_path=rel_path,
+            ) from exc
         return target
 
     def ensure_dir(self, rel_path: str) -> None:
@@ -609,15 +662,24 @@ class BoundedArchiveWriter:
                 f"Rejected unsafe directory path: {rel_path[:120]}",
             )
         cur = self.dest_root
-        for part in target.relative_to(self.dest_root).parts:
-            cur = cur / part
-            if cur.is_symlink():
-                raise ArchiveSecurityError("symlink_rejected", "Detected symlink directory.")
-            if not cur.exists():
-                cur.mkdir(mode=0o755, exist_ok=True)
-                self.total_dirs_created += 1
-            elif not cur.is_dir():
-                raise ArchiveSecurityError("conflicting_filename", "Directory conflicts with file.")
+        try:
+            for part in target.relative_to(self.dest_root).parts:
+                cur = cur / part
+                if cur.is_symlink():
+                    raise ArchiveSecurityError("symlink_rejected", "Detected symlink directory.")
+                if not cur.exists():
+                    cur.mkdir(mode=0o755, exist_ok=True)
+                    self.total_dirs_created += 1
+                elif not cur.is_dir():
+                    raise ArchiveSecurityError("conflicting_filename", "Directory conflicts with file.")
+        except ArchiveError:
+            raise
+        except OSError as exc:
+            raise _archive_error_from_oserror(
+                exc,
+                context="creating extraction directory",
+                rel_path=rel_path,
+            ) from exc
 
     def check_entry_budget(self, file_bytes: int) -> None:
         if self.total_files_written + 1 > self.limits.max_archive_files:
@@ -657,7 +719,11 @@ class BoundedArchiveWriter:
         try:
             fd = os.open(str(target), flags, 0o644)
         except OSError as exc:
-            raise ArchiveError("extraction_io_error", f"Failed to create extracted file: {type(exc).__name__}") from exc
+            raise _archive_error_from_oserror(
+                exc,
+                context="creating extracted file",
+                rel_path=rel_path,
+            ) from exc
         self.total_files_written += 1
         return _BoundedFileSink(self, target, rel_path, fd)
 
@@ -724,15 +790,10 @@ class _BoundedFileSink:
             self._fh.write(s)
         except OSError as exc:
             self.abort()
-            if exc.errno == errno.ENOSPC:
-                raise ArchiveError(
-                    "insufficient_temp_space",
-                    "Archive extraction ran out of temporary disk space on the server. "
-                    "Upload the inner firmware image directly or use a smaller archive.",
-                ) from exc
-            raise ArchiveError(
-                "extraction_io_error",
-                f"I/O error while writing extracted archive entry ({exc.strerror or type(exc).__name__}).",
+            raise _archive_error_from_oserror(
+                exc,
+                context="writing extracted file",
+                rel_path=self._rel_path,
             ) from exc
         self._file_bytes = new_file_total
         self._writer.total_bytes_written = new_cum_total
@@ -783,15 +844,10 @@ class _BoundedFileSink:
                 )
         except OSError as exc:
             self._target.unlink(missing_ok=True)
-            if exc.errno == errno.ENOSPC:
-                raise ArchiveError(
-                    "insufficient_temp_space",
-                    "Archive extraction ran out of temporary disk space on the server. "
-                    "Upload the inner firmware image directly or use a smaller archive.",
-                ) from exc
-            raise ArchiveError(
-                "extraction_io_error",
-                f"I/O error while writing extracted archive entry ({exc.strerror or type(exc).__name__}).",
+            raise _archive_error_from_oserror(
+                exc,
+                context="finalizing extracted file",
+                rel_path=self._rel_path,
             ) from exc
         except Exception:
             self._target.unlink(missing_ok=True)
@@ -976,7 +1032,9 @@ class ZipArchiveHandler(BaseArchiveHandler):
                 return self._build_entries(zf)
         except ArchiveError:
             raise
-        except (zipfile.BadZipFile, OSError, ValueError) as exc:
+        except OSError as exc:
+            raise _archive_error_from_oserror(exc, context="reading ZIP archive") from exc
+        except (zipfile.BadZipFile, ValueError) as exc:
             raise ArchiveFormatError("corrupted_archive", f"Corrupted or invalid ZIP archive: {type(exc).__name__}") from exc
 
     def extract_bounded(
@@ -1026,17 +1084,7 @@ class ZipArchiveHandler(BaseArchiveHandler):
         except ArchiveError:
             raise
         except OSError as exc:
-            if exc.errno == errno.ENOSPC:
-                raise ArchiveError(
-                    "insufficient_temp_space",
-                    "Archive extraction ran out of temporary disk space on the server. "
-                    "Upload the inner firmware image directly or use a smaller archive.",
-                ) from exc
-            detail = exc.strerror or type(exc).__name__
-            raise ArchiveFormatError(
-                "corrupted_archive",
-                f"Corrupted or malformed ZIP archive: {detail}",
-            ) from exc
+            raise _archive_error_from_oserror(exc, context="extracting ZIP archive") from exc
         except (zipfile.BadZipFile, zlib.error, EOFError, ValueError) as exc:
             raise ArchiveFormatError(
                 "corrupted_archive",
@@ -1153,7 +1201,9 @@ class TarGzArchiveHandler(BaseArchiveHandler):
                     return [self._member_to_entry(m) for m in tf]
         except ArchiveError:
             raise
-        except (tarfile.TarError, zlib.error, EOFError, OSError) as exc:
+        except OSError as exc:
+            raise _archive_error_from_oserror(exc, context="reading TAR.GZ archive") from exc
+        except (tarfile.TarError, zlib.error, EOFError) as exc:
             raise ArchiveFormatError(
                 "corrupted_archive",
                 f"Corrupted or malformed TAR.GZ archive: {type(exc).__name__}",
@@ -1200,17 +1250,7 @@ class TarGzArchiveHandler(BaseArchiveHandler):
         except ArchiveError:
             raise
         except OSError as exc:
-            if exc.errno == errno.ENOSPC:
-                raise ArchiveError(
-                    "insufficient_temp_space",
-                    "Archive extraction ran out of temporary disk space on the server. "
-                    "Upload the inner firmware image directly or use a smaller archive.",
-                ) from exc
-            detail = exc.strerror or type(exc).__name__
-            raise ArchiveFormatError(
-                "corrupted_archive",
-                f"Corrupted or malformed TAR.GZ archive: {detail}",
-            ) from exc
+            raise _archive_error_from_oserror(exc, context="extracting TAR.GZ archive") from exc
         except (tarfile.TarError, zlib.error, EOFError) as exc:
             raise ArchiveFormatError(
                 "corrupted_archive",
@@ -1265,6 +1305,8 @@ class SevenZipArchiveHandler(BaseArchiveHandler):
                 return self._build_entries(archive)
         except ArchiveError:
             raise
+        except OSError as exc:
+            raise _archive_error_from_oserror(exc, context="reading 7z archive") from exc
         except Exception as exc:
             if type(exc).__name__ == "PasswordRequired":
                 raise ArchiveFeatureUnsupportedError(
@@ -1332,17 +1374,7 @@ class SevenZipArchiveHandler(BaseArchiveHandler):
         except ArchiveError:
             raise
         except OSError as exc:
-            if exc.errno == errno.ENOSPC:
-                raise ArchiveError(
-                    "insufficient_temp_space",
-                    "Archive extraction ran out of temporary disk space on the server. "
-                    "Upload the inner firmware image directly or use a smaller archive.",
-                ) from exc
-            detail = exc.strerror or type(exc).__name__
-            raise ArchiveFormatError(
-                "corrupted_archive",
-                f"Corrupted or malformed 7z archive: {detail}",
-            ) from exc
+            raise _archive_error_from_oserror(exc, context="extracting 7z archive") from exc
         except Exception as exc:
             if type(exc).__name__ == "PasswordRequired":
                 raise ArchiveFeatureUnsupportedError(
@@ -1455,17 +1487,7 @@ class RarArchiveHandler(BaseArchiveHandler):
                 "Compatible RAR extraction backend (bsdtar/unar/unrar) is not available.",
             ) from exc
         except OSError as exc:
-            if exc.errno == errno.ENOSPC:
-                raise ArchiveError(
-                    "insufficient_temp_space",
-                    "Archive extraction ran out of temporary disk space on the server. "
-                    "Upload the inner firmware image directly or use a smaller archive.",
-                ) from exc
-            detail = exc.strerror or type(exc).__name__
-            raise ArchiveFormatError(
-                "corrupted_archive",
-                f"Corrupted or malformed RAR archive: {detail}",
-            ) from exc
+            raise _archive_error_from_oserror(exc, context="reading RAR archive") from exc
         except (rarfile.BadRarFile, rarfile.Error) as exc:
             raise ArchiveFormatError(
                 "corrupted_archive",
@@ -1531,17 +1553,7 @@ class RarArchiveHandler(BaseArchiveHandler):
                 "Compatible RAR extraction backend (bsdtar/unar/unrar) is not available.",
             ) from exc
         except OSError as exc:
-            if exc.errno == errno.ENOSPC:
-                raise ArchiveError(
-                    "insufficient_temp_space",
-                    "Archive extraction ran out of temporary disk space on the server. "
-                    "Upload the inner firmware image directly or use a smaller archive.",
-                ) from exc
-            detail = exc.strerror or type(exc).__name__
-            raise ArchiveFormatError(
-                "corrupted_archive",
-                f"Corrupted or malformed RAR archive: {detail}",
-            ) from exc
+            raise _archive_error_from_oserror(exc, context="extracting RAR archive") from exc
         except (rarfile.BadRarFile, rarfile.Error) as exc:
             raise ArchiveFormatError(
                 "corrupted_archive",
