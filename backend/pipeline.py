@@ -372,7 +372,7 @@ def run_pipeline(scan_id: str, settings: Optional[Settings] = None) -> None:
                     archive_failure_reason="no_firmware_candidate",
                     error_message=(
                         "Archive extracted successfully, but no valid router firmware image "
-                        "(.bin, .img, .img.gz, .gz with firmware signature) was found. "
+                        "(.bin, .img, .dav, .trx, .chk, .rom, .fw, .img.gz, .gz with firmware signature) was found. "
                         "Documentation, installers, and plain-text files were ignored."
                     ),
                     completed_at=utc_now_iso(),

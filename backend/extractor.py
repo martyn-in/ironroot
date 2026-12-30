@@ -21,6 +21,7 @@ import stat
 import struct
 import subprocess
 import tarfile
+import zipfile
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -1609,6 +1610,9 @@ def _sample_shannon_entropy(data: bytes) -> float:
 
 
 _SHRS_MAGIC = b"SHRS"
+_DAHUA_DH_ZIP_MAGIC = b"DH\x03\x04"
+_HIKVISION_XOR_KEY = bytes.fromhex("bacdbcfed6caddd3bab9a3abbfcbb5be")
+_HIKVISION_MAGICS = (b"SWKH", b"HKWS")
 _SHRS_KEYS = (bytes.fromhex("c05fbf1936c99429ce2a0781f08d6ad8"),)
 _SHRS_DEFAULT_IV = bytes.fromhex("67c6697351ff4aec29cdbaabf2fbe346")
 _SHRS_DEFAULT_OFFSETS = (0x6DC, 0x714)
@@ -1726,8 +1730,95 @@ def _detect_unsupported_filesystem(data: bytes) -> Optional[str]:
     return None
 
 
+def _xor_repeat(data: bytes, key: bytes) -> bytes:
+    """Fast repeating-key XOR decoder using chunked integer XOR."""
+    klen = len(key)
+    if not data or klen == 0:
+        return data
+    n = len(data)
+    if n <= 64:
+        return bytes(b ^ key[i % klen] for i, b in enumerate(data))
+    chunk_size = (65536 // klen) * klen
+    keystream = key * (chunk_size // klen)
+    key_int = int.from_bytes(keystream, "big")
+    out = bytearray(n)
+    for start in range(0, n, chunk_size):
+        chunk = data[start : start + chunk_size]
+        clen = len(chunk)
+        if clen == chunk_size:
+            val = int.from_bytes(chunk, "big") ^ key_int
+            out[start : start + clen] = val.to_bytes(clen, "big")
+        else:
+            rem_key = (key * ((clen // klen) + 1))[:clen]
+            val = int.from_bytes(chunk, "big") ^ int.from_bytes(rem_key, "big")
+            out[start : start + clen] = val.to_bytes(clen, "big")
+    return bytes(out)
+
+
+def _is_hikvision_xor_dav(data: bytes) -> bool:
+    """Return True if data starts with a Hikvision XOR-obfuscated SWKH/HKWS header."""
+    return len(data) >= 32 and _xor_repeat(data[:4], _HIKVISION_XOR_KEY) in _HIKVISION_MAGICS
+
+
+def _extract_dh_zip_bounded(
+    data: bytes,
+    dest_root: Path,
+    budget: SafeWriteBudget,
+    scanner_fn,
+    filesystems: list[str],
+) -> int:
+    """Statically unpack Dahua DH-patched ZIP firmware containers (.dav) with safety limits."""
+    if not data.startswith(_DAHUA_DH_ZIP_MAGIC):
+        return 0
+    patched = b"PK" + data[2:]
+    extracted = 0
+    member_idx = 0
+    try:
+        with zipfile.ZipFile(io.BytesIO(patched), mode="r") as zf:
+            dest_root.mkdir(parents=True, exist_ok=True)
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                unix_mode = info.external_attr >> 16
+                if stat.S_ISLNK(unix_mode):
+                    continue
+                if safe_join_within(dest_root, info.filename) is None:
+                    continue
+                cap = min(budget.remaining_bytes(), 256 * 1024 * 1024)
+                if cap <= 0:
+                    raise ExtractionError(
+                        f"Extraction exceeded maximum extracted size limit ({budget.max_bytes} bytes)."
+                    )
+                with zf.open(info, "r") as member_fh:
+                    payload = member_fh.read(cap + 1)
+                if len(payload) > cap:
+                    raise ExtractionError(
+                        f"Extraction exceeded maximum extracted size limit ({budget.max_bytes} bytes)."
+                    )
+                if _safe_write_file(dest_root, info.filename, payload, budget):
+                    extracted += 1
+                    member_idx += 1
+                    if len(payload) >= 64:
+                        sub_dest = dest_root / f"dh_member_{member_idx}"
+                        sub_count = scanner_fn(payload, sub_dest, budget, filesystems, depth=1)
+                        if sub_count > 0:
+                            extracted += sub_count
+                        else:
+                            shutil.rmtree(sub_dest, ignore_errors=True)
+    except ExtractionError:
+        raise
+    except (zipfile.BadZipFile, RuntimeError, OSError, ValueError):
+        return extracted
+    return extracted
+
+
 def _detect_encrypted_firmware(data: bytes) -> Optional[str]:
     """Identify known encrypted vendor containers or uniformly high-entropy blobs."""
+    if data.startswith(_HIKVISION_MAGICS) or _is_hikvision_xor_dav(data):
+        return (
+            "Encrypted or unsupported Hikvision DAV firmware container detected. IronRoot decoded "
+            "the standard outer XOR header but could not extract an unencrypted inner filesystem."
+        )
     if data.startswith(_SHRS_MAGIC):
         return (
             "Encrypted firmware detected (unrecognized or non-standard D-Link SHRS container). "
@@ -1797,6 +1888,32 @@ class PythonStaticExtractor:
                     self._scan_blob(data, output_dir, budget, filesystems, depth=0)
             else:
                 self._scan_blob(data, output_dir, budget, filesystems, depth=0)
+        elif data.startswith(_DAHUA_DH_ZIP_MAGIC):
+            dh_dest = output_dir / "dahua_dh_root"
+            dh_count = _extract_dh_zip_bounded(
+                data, dh_dest, budget, self._scan_blob, filesystems
+            )
+            if dh_count > 0:
+                filesystems.insert(0, "dahua_dh_zip@0x0")
+                warnings.append(
+                    "Unpacked Dahua DH-patched ZIP (.dav) firmware container statically."
+                )
+            else:
+                shutil.rmtree(dh_dest, ignore_errors=True)
+                self._scan_blob(data, output_dir, budget, filesystems, depth=0)
+        elif _is_hikvision_xor_dav(data):
+            decode_cap = min(_MAX_DECOMPRESSED_STREAM_BYTES, len(data), budget.remaining_bytes())
+            decoded = _xor_repeat(data[:decode_cap], _HIKVISION_XOR_KEY)
+            hik_dest = output_dir / "hikvision_dav_root"
+            hik_count = self._scan_blob(decoded, hik_dest, budget, filesystems, depth=0)
+            if hik_count == 0:
+                shutil.rmtree(hik_dest, ignore_errors=True)
+                hik_count = self._scan_blob(data, output_dir, budget, filesystems, depth=0)
+            if hik_count > 0:
+                filesystems.insert(0, "hikvision_dav@0x0")
+                warnings.append(
+                    "Decoded Hikvision XOR-obfuscated .dav header statically before extraction."
+                )
         elif data.startswith(_SHRS_MAGIC):
             max_out = min(max(_MAX_DECOMPRESSED_STREAM_BYTES, 64 * 1024 * 1024), budget.remaining_bytes())
             unwrapped = _unwrap_dlink_shrs(data, max_out)
@@ -2014,7 +2131,33 @@ def get_extractor_capabilities(settings: Settings) -> dict[str, object]:
         "archive_preprocessing_isolation": archive_iso,
         "archive_preprocessing_available": docker_avail or settings.allow_unisolated_archive_fallback,
         "supported_archive_formats": ["rar", "zip", "7z", "tar.gz", "tgz"],
-        "supported_firmware_formats": ["bin", "img", "gz", "img.gz"],
+        "supported_firmware_formats": [
+            "bin",
+            "img",
+            "dav",
+            "trx",
+            "chk",
+            "rom",
+            "fw",
+            "fwp",
+            "rfw",
+            "upg",
+            "stk",
+            "dlf",
+            "bix",
+            "rmt",
+            "enc",
+            "sqsh",
+            "squashfs",
+            "jffs2",
+            "cpio",
+            "gz",
+            "img.gz",
+            "xz",
+            "bz2",
+            "lzma",
+            "zst",
+        ],
     }
 
 

@@ -45,7 +45,7 @@ try:
 except ImportError:
     rarfile = None  # type: ignore[assignment]
 
-from backend.config import ArchiveLimits, Settings
+from backend.config import FIRMWARE_EXTENSIONS, ArchiveLimits, Settings
 from backend.extractor import (
     DockerBinwalkExtractor,
     ExtractionError,
@@ -77,7 +77,7 @@ _MULTIPART_NAME_RE = re.compile(
 _WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
 
 _NESTED_ARCHIVE_EXTS = (".tar.gz", ".tgz", ".tar", ".zip", ".rar", ".7z", ".tar.bz2", ".tar.xz")
-_FIRMWARE_EXTS = (".img.gz", ".bin.gz", ".img", ".bin", ".gz")
+_FIRMWARE_EXTS = tuple(sorted(FIRMWARE_EXTENSIONS, key=len, reverse=True))
 _IGNORED_NON_FW_EXTS = frozenset(
     {
         ".txt",
@@ -131,6 +131,9 @@ _FDT_MAGIC = b"\xd0\x0d\xfe\xed"
 _TRX_MAGIC = b"HDR0"
 _NETGEAR_CHK_MAGIC = b"\x2a\x23\x24\x5e"
 _SHRS_MAGIC = b"SHRS"
+_DAHUA_DH_ZIP_MAGIC = b"DH\x03\x04"
+_HIKVISION_MAGICS = (b"SWKH", b"HKWS")
+_HIKVISION_XOR_KEY = bytes.fromhex("bacdbcfed6caddd3bab9a3abbfcbb5be")
 _NON_FW_FILE_MAGICS = (
     b"MZ",
     b"%PDF-",
@@ -1540,6 +1543,20 @@ def _inspect_firmware_blob(blob: bytes, filename_low: str) -> Optional[tuple[str
         return "netgear_chk", "Netgear CHK firmware header"
     if blob.startswith(_SHRS_MAGIC) and len(blob) >= 0x6DC + 32:
         return "dlink_shrs", "D-Link SHRS firmware container header"
+    if blob.startswith(_DAHUA_DH_ZIP_MAGIC):
+        return "dahua_dh_zip", "Dahua DH-patched ZIP firmware container"
+    if len(blob) >= 32 and (
+        blob[:4] in _HIKVISION_MAGICS
+        or bytes(b ^ _HIKVISION_XOR_KEY[i] for i, b in enumerate(blob[:4])) in _HIKVISION_MAGICS
+    ):
+        return "hikvision_dav", "Hikvision DAV firmware container header"
+    if not filename_low.endswith((".tar.xz", ".tar.bz2")):
+        if blob.startswith(b"\xfd7zXZ\x00"):
+            return "xz_firmware", "Standalone XZ-compressed firmware stream"
+        if blob.startswith(b"BZh"):
+            return "bz2_firmware", "Standalone BZ2-compressed firmware stream"
+        if blob.startswith(b"\x28\xb5\x2f\xfd"):
+            return "zstd_firmware", "Standalone Zstd-compressed firmware stream"
 
     if filename_low.endswith(".img") and len(blob) >= 512 and blob[510:512] == b"\x55\xaa":
         return "disk_image", "Disk image MBR/GPT boot sector signature"

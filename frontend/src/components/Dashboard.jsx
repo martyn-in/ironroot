@@ -30,9 +30,16 @@ import {
 /*           Medium   #0C675E/#DDF2E9/#084C45 | Low #514842 | Unknown #9A8B7A    */
 /* -------------------------------------------------------------------------- */
 
-const FIRMWARE_EXT = [".bin", ".img", ".gz", ".img.gz"];
+const FIRMWARE_EXT = [".bin", ".img", ".dav", ".trx", ".chk", ".rom", ".fw", ".gz", ".img.gz"];
+const MORE_FIRMWARE_EXT = ".upg, .stk, .dlf, .fwp, .rfw, .bix, .rmt, .enc, .sqsh, .squashfs, .jffs2, .cpio, .xz, .bz2, .lzma, .zst, .bin.gz, .img.xz, .bin.xz, .img.bz2, .bin.bz2";
 const ARCHIVE_EXT = [".rar", ".zip", ".7z", ".tar.gz", ".tgz"];
-const ALLOWED_EXT = [".img.gz", ".bin.gz", ".tar.gz", ".tgz", ".bin", ".img", ".gz", ".rar", ".zip", ".7z"];
+const ALLOWED_EXT = [
+  ".img.gz", ".bin.gz", ".img.xz", ".bin.xz", ".img.bz2", ".bin.bz2", ".tar.gz", ".tgz",
+  ".squashfs", ".jffs2", ".sqsh", ".cpio", ".lzma",
+  ".bin", ".img", ".dav", ".trx", ".chk", ".rom", ".fw", ".fwp", ".rfw", ".upg",
+  ".stk", ".dlf", ".bix", ".rmt", ".enc", ".gz", ".xz", ".bz2", ".zst",
+  ".rar", ".zip", ".7z",
+];
 
 const TERMINAL_STATUSES = new Set(["completed", "partial", "failed", "unsupported"]);
 const PAUSE_POLL_STATUSES = new Set([...TERMINAL_STATUSES, "awaiting_firmware_selection"]);
@@ -642,7 +649,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
   function pickFile(file) {
     if (!file) return;
     if (!isAllowedFile(file)) {
-      setError("Unsupported file type. Upload .bin, .img, .gz, .img.gz, .rar, .zip, .7z, .tar.gz, or .tgz.");
+      setError("Unsupported file type. Accepted: .bin, .img, .dav, .trx, .chk, .rom, .fw, .upg, .sqsh/.squashfs, .jffs2, .cpio, .gz/.xz/.bz2/.lzma/.zst, and archives (.rar, .zip, .7z, .tar.gz, .tgz).");
       setSelectedFile(null);
       return;
     }
@@ -744,7 +751,7 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
             <input
               ref={inputRef}
               type="file"
-              accept=".bin,.img,.gz,.rar,.zip,.7z,.tgz,.tar.gz"
+              accept=".bin,.img,.dav,.trx,.chk,.rom,.fw,.fwp,.rfw,.upg,.stk,.dlf,.bix,.rmt,.enc,.sqsh,.squashfs,.jffs2,.cpio,.gz,.xz,.bz2,.lzma,.zst,.rar,.zip,.7z,.tgz,.tar.gz"
               className="hidden"
               onChange={(e) => pickFile(e.target.files?.[0])}
             />
@@ -835,6 +842,12 @@ function PreScanIntake({ onUpload, isSubmitting, uploadStage }) {
                     {ext}
                   </span>
                 ))}
+                <span
+                  title={`Also accepted: ${MORE_FIRMWARE_EXT}`}
+                  className="rounded-full bg-[#F4E8D8]/70 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#514842] ring-1 ring-[#CDBFAE]/60"
+                >
+                  +21 more
+                </span>
               </div>
             </div>
 

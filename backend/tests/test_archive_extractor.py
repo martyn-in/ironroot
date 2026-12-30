@@ -1277,3 +1277,124 @@ def test_large_280mb_upload_limits_supported() -> None:
         "router_280mb.tar.gz",
     ):
         assert _max_bytes_for_upload(fname, settings) >= 280 * 1024 * 1024
+
+
+def test_dav_and_extended_firmware_formats_allowed_and_extracted(tmp_path: Path, monkeypatch) -> None:
+    """Allow .dav and common vendor firmware extensions and unpack Dahua DH + Hikvision XOR .dav."""
+    from fastapi.testclient import TestClient
+    from backend.archive_extractor import preprocess_archive_in_process
+    from backend.config import is_allowed_upload_filename
+    from backend.extractor import PythonStaticExtractor, _xor_repeat
+    from backend.main import app
+
+    for ok_name in (
+        "digicap.dav",
+        "router.trx",
+        "netgear.chk",
+        "modem.rom",
+        "switch.fw",
+        "cam.upg",
+        "rootfs.sqsh",
+        "rootfs.squashfs",
+        "flash.jffs2",
+        "initrd.cpio",
+        "fw.xz",
+        "fw.bz2",
+        "fw.lzma",
+        "fw.zst",
+        "openwrt.img.xz",
+        "openwrt.bin.bz2",
+    ):
+        assert is_allowed_upload_filename(ok_name), ok_name
+
+    for bad_name in ("notes.txt", "setup.exe", "manual.pdf"):
+        assert not is_allowed_upload_filename(bad_name), bad_name
+
+    # Build a SquashFS v4 image inside a Dahua DH-patched ZIP (.dav).
+    sqfs = build_squashfs_v4(
+        {
+            "etc/passwd": b"root:x:0:0:root:/root:/bin/sh\n",
+            "bin/busybox": b"\x7fELF\x02\x01\x01" + b"\x00" * 64,
+        }
+    )
+    zip_bytes = _make_zip([("romfs.squashfs.img", sqfs, None, 0)])
+    assert zip_bytes.startswith(b"PK\x03\x04")
+    dahua_dav = b"DH" + zip_bytes[2:]
+
+    monkeypatch.setenv("IRONROOT_DATA_DIR", str(tmp_path / "data_api"))
+    monkeypatch.setenv("IRONROOT_EXTRACTOR_MODE", "python_static")
+    with TestClient(app) as client:
+        resp = client.post(
+            "/api/scans",
+            files={"file": ("device_firmware.dav", dahua_dav, "application/octet-stream")},
+        )
+        assert resp.status_code == 202, resp.text
+        scan = client.get(f"/api/scans/{resp.json()['scan_id']}").json()
+        assert scan["status"] == "completed", scan.get("error_message")
+        assert scan["extracted_files_count"] >= 2
+
+        trx_resp = client.post(
+            "/api/scans",
+            files={"file": ("router_fw.trx", b"HDR0" + b"\x00" * 60 + sqfs, "application/octet-stream")},
+        )
+        assert trx_resp.status_code == 202, trx_resp.text
+        trx_scan = client.get(f"/api/scans/{trx_resp.json()['scan_id']}").json()
+        assert trx_scan["status"] == "completed", trx_scan.get("error_message")
+
+    # Verify Dahua .dav candidate discovery inside a ZIP archive.
+    settings = Settings(
+        data_dir=tmp_path / "data_arch",
+        db_path=tmp_path / "data_arch" / "db.sqlite",
+        uploads_dir=tmp_path / "data_arch" / "uploads",
+        extracted_dir=tmp_path / "data_arch" / "extracted",
+        extractor_mode="python_static",
+    )
+    dh_zip_path = tmp_path / "dahua_pkg.zip"
+    dh_zip_path.write_bytes(_make_zip([("firmware.dav", dahua_dav, None, 0)]))
+    dh_arch = preprocess_archive_in_process(
+        dh_zip_path, tmp_path / "stage_dh", settings.archive_limits, detected_format="zip"
+    )
+    assert len(dh_arch.candidates) == 1
+    assert dh_arch.candidates[0].detected_format == "dahua_dh_zip"
+
+    # Build a synthetic Hikvision XOR-obfuscated SWKH .dav with embedded CPIO.
+    def _cpio_entry(name: str, payload: bytes, mode: int = 0o100644) -> bytes:
+        name_b = name.encode("utf-8") + b"\x00"
+        hdr = (
+            f"070701"
+            f"{1:08x}{mode:08x}{0:08x}{0:08x}"
+            f"{1:08x}{0:08x}{len(payload):08x}"
+            f"{0:08x}{0:08x}{0:08x}{0:08x}"
+            f"{len(name_b):08x}{0:08x}"
+        ).encode("ascii")
+        chunk = hdr + name_b
+        chunk += b"\x00" * ((4 - len(chunk) % 4) % 4)
+        chunk += payload
+        chunk += b"\x00" * ((4 - len(chunk) % 4) % 4)
+        return chunk
+
+    hik_plain = (
+        b"SWKH"
+        + b"\x00" * 60
+        + _cpio_entry("etc/cam.conf", b"debug=1\n")
+        + _cpio_entry("bin/daemon", b"\x7fELF" + b"\x00" * 64, mode=0o100755)
+        + _cpio_entry("TRAILER!!!", b"", mode=0o000000)
+    )
+    hik_key = bytes.fromhex("bacdbcfed6caddd3bab9a3abbfcbb5be")
+    hik_dav = _xor_repeat(hik_plain, hik_key)
+    hik_path = tmp_path / "digicap.dav"
+    hik_path.write_bytes(hik_dav)
+
+    res_hik = PythonStaticExtractor().extract(hik_path, tmp_path / "out_hik", settings)
+    assert "hikvision_dav@0x0" in res_hik.filesystems_detected
+    hik_names = {p.name for p in res_hik.extracted_dir.rglob("*") if p.is_file()}
+    assert "cam.conf" in hik_names
+    assert "daemon" in hik_names
+
+    hik_zip_path = tmp_path / "hik_pkg.zip"
+    hik_zip_path.write_bytes(_make_zip([("digicap.dav", hik_dav, None, 0)]))
+    hik_arch = preprocess_archive_in_process(
+        hik_zip_path, tmp_path / "stage_hik", settings.archive_limits, detected_format="zip"
+    )
+    assert len(hik_arch.candidates) == 1
+    assert hik_arch.candidates[0].detected_format == "hikvision_dav"

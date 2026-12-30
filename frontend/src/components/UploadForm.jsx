@@ -1,6 +1,12 @@
 import React, { useRef, useState } from "react";
 
-const ALLOWED_EXT = [".img.gz", ".bin.gz", ".tar.gz", ".tgz", ".bin", ".img", ".gz", ".rar", ".zip", ".7z"];
+const ALLOWED_EXT = [
+  ".img.gz", ".bin.gz", ".img.xz", ".bin.xz", ".img.bz2", ".bin.bz2", ".tar.gz", ".tgz",
+  ".squashfs", ".jffs2", ".sqsh", ".cpio", ".lzma",
+  ".bin", ".img", ".dav", ".trx", ".chk", ".rom", ".fw", ".fwp", ".rfw", ".upg",
+  ".stk", ".dlf", ".bix", ".rmt", ".enc", ".gz", ".xz", ".bz2", ".zst",
+  ".rar", ".zip", ".7z",
+];
 const ARCHIVE_EXT = [".tar.gz", ".tgz", ".rar", ".zip", ".7z"];
 
 function isAllowedFile(file) {
@@ -26,7 +32,7 @@ export default function UploadForm({ onUpload, isSubmitting, uploadStage }) {
     if (!file) return;
     if (!isAllowedFile(file)) {
       setError(
-        "Supported formats: .bin, .img, .gz, .img.gz (firmware) and .rar, .zip, .7z, .tar.gz, .tgz (isolated archives)."
+        "Supported formats: .bin, .img, .dav, .trx, .chk, .rom, .fw, .upg, .sqsh/.squashfs, .jffs2, .cpio, .gz/.xz/.bz2/.lzma/.zst, and isolated archives (.rar, .zip, .7z, .tar.gz, .tgz)."
       );
       setSelectedFile(null);
       return;
@@ -95,7 +101,7 @@ export default function UploadForm({ onUpload, isSubmitting, uploadStage }) {
         <input
           ref={inputRef}
           type="file"
-          accept=".bin,.img,.gz,.rar,.zip,.7z,.tgz,.tar.gz"
+          accept=".bin,.img,.dav,.trx,.chk,.rom,.fw,.fwp,.rfw,.upg,.stk,.dlf,.bix,.rmt,.enc,.sqsh,.squashfs,.jffs2,.cpio,.gz,.xz,.bz2,.lzma,.zst,.rar,.zip,.7z,.tgz,.tar.gz"
           className="hidden"
           onChange={(e) => pickFile(e.target.files?.[0])}
         />
@@ -144,10 +150,10 @@ export default function UploadForm({ onUpload, isSubmitting, uploadStage }) {
               Drop a firmware image or compressed archive here, or click to browse
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Firmware: .bin, .img, .gz, .img.gz · Archives (Docker-isolated): .rar (RAR4/5), .zip, .7z, .tar.gz, .tgz
+              Firmware: .bin, .img, .dav, .trx, .chk, .rom, .fw, .gz, .xz, .bz2 · Archives (Docker-isolated): .rar (RAR4/5), .zip, .7z, .tar.gz, .tgz
             </p>
             <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-              {[".bin", ".img", ".gz", ".img.gz", ".rar", ".zip", ".7z", ".tar.gz", ".tgz"].map(
+              {[".bin", ".img", ".dav", ".trx", ".chk", ".rom", ".fw", ".gz", ".rar", ".zip", ".7z", ".tar.gz", ".tgz"].map(
                 (ext) => (
                   <span
                     key={ext}

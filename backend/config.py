@@ -19,7 +19,40 @@ def _env_bool(name: str, default: bool = False) -> bool:
 _MB = 1024 * 1024
 
 ARCHIVE_EXTENSIONS: frozenset[str] = frozenset({".rar", ".zip", ".7z", ".tar.gz", ".tgz"})
-FIRMWARE_EXTENSIONS: frozenset[str] = frozenset({".bin", ".img", ".img.gz", ".bin.gz", ".gz"})
+FIRMWARE_EXTENSIONS: frozenset[str] = frozenset(
+    {
+        ".bin",
+        ".img",
+        ".dav",
+        ".trx",
+        ".chk",
+        ".rom",
+        ".fw",
+        ".fwp",
+        ".rfw",
+        ".upg",
+        ".stk",
+        ".dlf",
+        ".bix",
+        ".rmt",
+        ".enc",
+        ".sqsh",
+        ".squashfs",
+        ".jffs2",
+        ".cpio",
+        ".img.gz",
+        ".bin.gz",
+        ".gz",
+        ".img.xz",
+        ".bin.xz",
+        ".xz",
+        ".img.bz2",
+        ".bin.bz2",
+        ".bz2",
+        ".lzma",
+        ".zst",
+    }
+)
 ALL_ALLOWED_EXTENSIONS: frozenset[str] = ARCHIVE_EXTENSIONS | FIRMWARE_EXTENSIONS
 
 

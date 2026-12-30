@@ -106,7 +106,8 @@ def _sanitize_and_validate_filename(raw_name: str, allowed_extensions: frozenset
             status_code=400,
             detail=(
                 "Unsupported file type. Accepted formats: "
-                ".bin, .img, .gz, .img.gz, .rar, .zip, .7z, .tar.gz, .tgz."
+                ".bin, .img, .dav, .trx, .chk, .rom, .fw, .upg, .sqsh/.squashfs, .jffs2, .cpio, "
+                ".gz/.xz/.bz2/.lzma/.zst, and archives (.rar, .zip, .7z, .tar.gz, .tgz)."
             ),
         )
     return safe_name
