@@ -1611,3 +1611,206 @@ def test_iot_checks_and_informational_device_class_tagging(tmp_path: Path, monke
         assert "telnet" in joined_ev.lower()  # router check still ran!
         assert any(f["device_class_highlighted"] for f in f_cam)
         assert not any(f["device_class_highlighted"] for f in f_none)
+
+
+def test_pk_zip_dav_multi_partition_routes_direct_and_skips_raw_blob_duplication(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """PK-ZIP .dav containers route directly to firmware extraction and avoid duplicating raw images."""
+    from fastapi.testclient import TestClient
+    from backend.extractor import PythonStaticExtractor
+    from backend.main import app
+
+    romfs = build_squashfs_v4(
+        {
+            "etc/passwd": b"root:x:0:0:root:/root:/bin/sh\n",
+            "etc/device.conf": b"admin_password=SuperDavSecret99!\ntelnet_enable=1\n",
+            "bin/busybox": b"\x7fELF\x02\x01\x01" + b"\x00" * 64,
+        }
+    )
+    userfs = build_squashfs_v4(
+        {
+            "etc/mqtt.conf": b"mqtt_password=UserPartMqttKey123\n",
+        }
+    )
+    install_json = b'{"Commands":["burn romfs-x.squashfs.img","burn user-x.squashfs.img"]}\n'
+    dav_bytes = _make_zip(
+        [
+            ("Install", install_json, None, 0),
+            ("romfs-x.squashfs.img", romfs, None, 0),
+            ("user-x.squashfs.img", userfs, None, 0),
+        ]
+    )
+    assert dav_bytes.startswith(b"PK\x03\x04")
+    dav_path = tmp_path / "DH_IPC_FW.dav"
+    dav_path.write_bytes(dav_bytes)
+
+    sig = detect_upload_signature(dav_path, dav_path.name)
+    assert sig.detected_format == "dav_zip_firmware"
+    assert sig.is_archive is False
+    assert sig.requires_docker_archive_preprocessing is False
+
+    settings = Settings(
+        data_dir=tmp_path / "data_direct",
+        db_path=tmp_path / "data_direct" / "db.sqlite",
+        uploads_dir=tmp_path / "data_direct" / "uploads",
+        extracted_dir=tmp_path / "data_direct" / "extracted",
+        extractor_mode="python_static",
+    )
+    res = PythonStaticExtractor().extract(dav_path, tmp_path / "out_dav", settings)
+    assert "dav_zip@0x0" in res.filesystems_detected
+    all_names = {p.name for p in res.extracted_dir.rglob("*") if p.is_file()}
+    assert "Install" in all_names
+    assert "device.conf" in all_names
+    assert "mqtt.conf" in all_names
+    assert "romfs-x.squashfs.img" not in all_names
+    assert "user-x.squashfs.img" not in all_names
+
+    monkeypatch.setenv("IRONROOT_DATA_DIR", str(tmp_path / "data_api"))
+    monkeypatch.setenv("IRONROOT_EXTRACTOR_MODE", "python_static")
+    monkeypatch.setenv("IRONROOT_SYNC_PIPELINE", "1")
+    with TestClient(app) as client:
+        resp = client.post(
+            "/api/scans",
+            files={"file": ("DH_IPC_FW.dav", dav_bytes, "application/octet-stream")},
+        )
+        assert resp.status_code == 202, resp.text
+        scan = resp.json()
+        assert scan["status"] == "completed", scan.get("error_message")
+        assert scan["extracted_files_count"] >= 5
+        findings = client.get(f"/api/scans/{scan['scan_id']}/findings").json()["findings"]
+        assert len(findings) >= 2
+        joined_ev = "\n".join(f["evidence"] for f in findings)
+        assert "SuperDavSecret99!" not in joined_ev
+        assert "UserPartMqttKey123" not in joined_ev
+
+
+def test_pk_zip_dav_blocks_zip_slip_and_symlinks(tmp_path: Path) -> None:
+    """PK-ZIP .dav streaming extractor must reject traversal and symlink members."""
+    import stat as stat_mod
+    import zipfile
+    from backend.extractor import PythonStaticExtractor
+
+    sandbox = tmp_path / "sandbox"
+    out_dir = sandbox / "extracted"
+    out_dir.mkdir(parents=True)
+    outside_marker = sandbox / "evil_outside.sh"
+
+    dav_path = tmp_path / "evil_pk.dav"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("../evil_outside.sh", b"#!/bin/sh\necho pwned\n")
+        zf.writestr("../../../etc/evil_dav.conf", b"bad=1\n")
+        zf.writestr("/etc/abs_dav.conf", b"bad=2\n")
+        sym = zipfile.ZipInfo("bad_link")
+        sym.create_system = 3
+        sym.external_attr = (stat_mod.S_IFLNK | 0o777) << 16
+        zf.writestr(sym, "/etc/passwd")
+        zf.writestr("Install", b'{"ok":true}\n')
+    dav_path.write_bytes(buf.getvalue())
+
+    settings = Settings(
+        data_dir=sandbox / "data",
+        db_path=sandbox / "data" / "db.sqlite",
+        uploads_dir=sandbox / "data" / "uploads",
+        extracted_dir=sandbox / "data" / "extracted",
+        extractor_mode="python_static",
+    )
+    res = PythonStaticExtractor().extract(dav_path, out_dir, settings)
+    assert not outside_marker.exists()
+    extracted_names = {p.name for p in res.extracted_dir.rglob("*") if p.is_file()}
+    assert "Install" in extracted_names
+    assert "evil_outside.sh" not in extracted_names
+    assert "evil_dav.conf" not in extracted_names
+    assert "abs_dav.conf" not in extracted_names
+    assert "bad_link" not in extracted_names
+
+
+def test_dh_zip_dav_streams_via_patched_header_without_raw_blob_duplication(tmp_path: Path) -> None:
+    """DH-patched ZIP .dav streams via _PatchedHeaderFile and does not duplicate unpacked SquashFS."""
+    from backend.extractor import PythonStaticExtractor
+
+    sqfs = build_squashfs_v4(
+        {
+            "etc/passwd": b"root:x:0:0:root:/root:/bin/sh\n",
+            "etc/conf": b"mode=prod\n",
+        }
+    )
+    zip_bytes = _make_zip([("romfs.squashfs.img", sqfs, None, 0), ("Install", b"{}", None, 0)])
+    assert zip_bytes.startswith(b"PK\x03\x04")
+    dahua_dav = b"DH" + zip_bytes[2:]
+    dav_path = tmp_path / "dahua_stream.dav"
+    dav_path.write_bytes(dahua_dav)
+
+    settings = Settings(
+        data_dir=tmp_path / "data_dh",
+        db_path=tmp_path / "data_dh" / "db.sqlite",
+        uploads_dir=tmp_path / "data_dh" / "uploads",
+        extracted_dir=tmp_path / "data_dh" / "extracted",
+        extractor_mode="python_static",
+    )
+    res = PythonStaticExtractor().extract(dav_path, tmp_path / "out_dh", settings)
+    assert "dahua_dh_zip@0x0" in res.filesystems_detected
+    names = {p.name for p in res.extracted_dir.rglob("*") if p.is_file()}
+    assert "Install" in names
+    assert "conf" in names
+    assert "romfs.squashfs.img" not in names
+
+
+def test_zip_archive_handler_reports_enospc_as_insufficient_temp_space(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """ENOSPC during ZIP extraction must report insufficient_temp_space, never corrupted_archive."""
+    import errno
+    from backend.archive_extractor import (
+        ArchiveError,
+        BoundedArchiveWriter,
+        ZipArchiveHandler,
+    )
+
+    zip_path = tmp_path / "sample.zip"
+    zip_path.write_bytes(_make_zip([("fw.bin", b"A" * 2048, None, 0)]))
+    limits = ArchiveLimits()
+    out_dir = tmp_path / "out"
+    writer = BoundedArchiveWriter(out_dir, limits, compressed_size=zip_path.stat().st_size)
+
+    class _FakeFh:
+        def write(self, _data):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        def flush(self):
+            pass
+        def close(self):
+            pass
+
+    orig_open_writer = BoundedArchiveWriter.open_file_writer
+    def _enospc_open_writer(self, rel_path: str):
+        sink = orig_open_writer(self, rel_path)
+        sink._fh.close()
+        sink._fh = _FakeFh()
+        return sink
+
+    monkeypatch.setattr(BoundedArchiveWriter, "open_file_writer", _enospc_open_writer)
+    with pytest.raises(ArchiveError) as exc_info:
+        ZipArchiveHandler().extract_bounded(zip_path, out_dir, limits, writer)
+    assert exc_info.value.failure_reason == "insufficient_temp_space"
+    assert "temporary disk space" in exc_info.value.message.lower()
+
+
+def test_dhav_video_dav_reports_unsupported_video_message(tmp_path: Path) -> None:
+    """Dahua DHAV CCTV recordings saved as .dav must report a clear video-recording error."""
+    from backend.extractor import PythonStaticExtractor, UnsupportedFirmwareError
+
+    dav_path = tmp_path / "recording.dav"
+    dav_path.write_bytes(b"DHAV" + b"\x00" * 128)
+    settings = Settings(
+        data_dir=tmp_path / "data_vid",
+        db_path=tmp_path / "data_vid" / "db.sqlite",
+        uploads_dir=tmp_path / "data_vid" / "uploads",
+        extracted_dir=tmp_path / "data_vid" / "extracted",
+        extractor_mode="python_static",
+    )
+    with pytest.raises(UnsupportedFirmwareError) as exc_info:
+        PythonStaticExtractor().extract(dav_path, tmp_path / "out_vid", settings)
+    assert "DHAV" in str(exc_info.value)
+    assert "video recording" in str(exc_info.value).lower()
+

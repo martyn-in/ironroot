@@ -11,10 +11,12 @@ Safety invariant: extracted firmware files are never executed, booted, or import
 from __future__ import annotations
 
 import bz2
+import errno
 import gzip
 import io
 import lzma
 import math
+import mmap
 import os
 import shutil
 import stat
@@ -167,9 +169,18 @@ def _safe_write_file(
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(payload)
-    except Exception:
+    except OSError as exc:
+        target.unlink(missing_ok=True)
+        if exc.errno == errno.ENOSPC:
+            raise
         return False
-    os.chmod(target, 0o644)
+    except Exception:
+        target.unlink(missing_ok=True)
+        return False
+    try:
+        os.chmod(target, 0o644)
+    except OSError:
+        pass
     return True
 
 
@@ -2191,6 +2202,10 @@ def _extract_ubifs_at(
 
 def _detect_unsupported_filesystem(data: bytes) -> Optional[str]:
     """Identify known unsupported router/IoT filesystems so they are never mislabeled as encrypted."""
+    if data.startswith(b"DHAV"):
+        return (
+            "Unsupported file: Dahua DHAV CCTV video recording detected (not a firmware image)."
+        )
     if len(data) >= 0x404 and data[0x400:0x404] == b"\x10\x20\xf5\xf2":
         return (
             "Unsupported filesystem detected (F2FS). IronRoot currently extracts SquashFS v3/v4, "
@@ -2229,6 +2244,295 @@ def _is_hikvision_xor_dav(data: bytes) -> bool:
     return len(data) >= 32 and _xor_repeat(data[:4], _HIKVISION_XOR_KEY) in _HIKVISION_MAGICS
 
 
+_PRIORITY_FW_NAME_TOKENS = (
+    "romfs",
+    "user",
+    "web",
+    "rootfs",
+    "custom",
+    "pd",
+    "squashfs",
+    "cramfs",
+    "jffs2",
+    "ubi",
+    "ext",
+)
+_ZIP_FW_MEMBER_CAP = 256 * 1024 * 1024
+_ZIP_FW_FREE_HEADROOM_BYTES = 32 * 1024 * 1024
+_ZIP_FW_LOW_DISK_THRESHOLD = 300 * 1024 * 1024
+_ZIP_FW_LOW_DISK_SKIP_BYTES = 32 * 1024 * 1024
+_ZIP_FW_MAX_RATIO = 200.0
+_ZIP_FW_RATIO_MIN_BYTES = 64 * 1024
+_ZIP_FW_CHUNK_SIZE = 64 * 1024
+_ZIP_FW_SMALL_MANIFEST_BYTES = 2 * 1024 * 1024
+
+
+class _PatchedHeaderFile(io.RawIOBase):
+    """Seekable read-only wrapper that patches byte offsets 0..1 from 'DH' to 'PK' without copying."""
+
+    def __init__(self, raw_fh: io.BufferedReader | io.FileIO) -> None:
+        super().__init__()
+        self._raw = raw_fh
+        self._pos = 0
+        self._patch = b"PK"
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def tell(self) -> int:
+        return self._pos
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        new_pos = self._raw.seek(offset, whence)
+        self._pos = new_pos
+        return new_pos
+
+    def read(self, size: int = -1) -> bytes:
+        pos = self._pos
+        data = self._raw.read(size)
+        if not data:
+            return data
+        self._pos = pos + len(data)
+        if pos < 2:
+            buf = bytearray(data)
+            for i in range(pos, min(2, pos + len(buf))):
+                buf[i - pos] = self._patch[i]
+            return bytes(buf)
+        return data
+
+    def readinto(self, b) -> int:
+        data = self.read(len(b))
+        n = len(data)
+        b[:n] = data
+        return n
+
+
+def _zip_member_priority(info: zipfile.ZipInfo) -> tuple[int, int, str]:
+    low = info.filename.lower()
+    is_priority_fw = any(tok in low for tok in _PRIORITY_FW_NAME_TOKENS)
+    is_small_manifest = info.file_size <= _ZIP_FW_SMALL_MANIFEST_BYTES
+    if is_priority_fw:
+        bucket = 0
+    elif is_small_manifest:
+        bucket = 1
+    else:
+        bucket = 2
+    return (bucket, info.file_size, low)
+
+
+def _extract_zip_firmware_stream_bounded(
+    stream,
+    archive_size: int,
+    dest_root: Path,
+    budget: SafeWriteBudget,
+    scanner_fn,
+    filesystems: list[str],
+    warnings: list[str],
+    *,
+    encrypted_msg: str = "Encrypted ZIP-formatted .dav firmware container is not supported.",
+) -> tuple[int, bool]:
+    """Stream-extract a ZIP or DH-patched ZIP firmware container with minimal RAM and /tmp usage.
+
+    Returns (extracted_count, had_zip_format_error).
+    """
+    extracted = 0
+    member_idx = 0
+    regular_count = 0
+    encrypted_count = 0
+    total_read = 0
+    hit_enospc = False
+
+    try:
+        with zipfile.ZipFile(stream, mode="r") as zf:
+            infos = [i for i in zf.infolist() if not i.is_dir()]
+            infos.sort(key=_zip_member_priority)
+            dest_root.mkdir(parents=True, exist_ok=True)
+
+            for info in infos:
+                unix_mode = (info.external_attr >> 16) & 0xFFFF
+                if stat.S_ISLNK(unix_mode):
+                    continue
+                if unix_mode and (
+                    stat.S_ISFIFO(unix_mode)
+                    or stat.S_ISSOCK(unix_mode)
+                    or stat.S_ISBLK(unix_mode)
+                    or stat.S_ISCHR(unix_mode)
+                ):
+                    continue
+                raw_norm = info.filename.replace("\\", "/")
+                if (
+                    raw_norm.startswith("/")
+                    or (len(raw_norm) >= 2 and raw_norm[0].isalpha() and raw_norm[1] == ":")
+                ):
+                    continue
+                if safe_join_within(dest_root, info.filename) is None:
+                    continue
+
+                regular_count += 1
+                if info.flag_bits & 0x1:
+                    encrypted_count += 1
+                    continue
+
+                remaining = budget.remaining_bytes()
+                if remaining <= 0:
+                    raise ExtractionError(
+                        f"Extraction exceeded maximum extracted size limit ({budget.max_bytes} bytes)."
+                    )
+                member_cap = min(_ZIP_FW_MEMBER_CAP, remaining)
+                if info.file_size > _ZIP_FW_MEMBER_CAP:
+                    warnings.append(
+                        f"Skipped oversized ZIP firmware member '{Path(info.filename).name}' "
+                        f"({info.file_size} bytes > {_ZIP_FW_MEMBER_CAP} byte cap)."
+                    )
+                    continue
+
+                buf = bytearray()
+                skipped_member = False
+                try:
+                    with zf.open(info, "r") as member_fh:
+                        while True:
+                            chunk = member_fh.read(_ZIP_FW_CHUNK_SIZE)
+                            if not chunk:
+                                break
+                            new_total_read = total_read + len(chunk)
+                            if (
+                                archive_size > 0
+                                and new_total_read >= _ZIP_FW_RATIO_MIN_BYTES
+                                and (new_total_read / archive_size) > _ZIP_FW_MAX_RATIO
+                            ):
+                                raise ExtractionError(
+                                    f"Decompression ratio exceeded maximum allowed ({_ZIP_FW_MAX_RATIO:.0f}:1) "
+                                    "during firmware container extraction."
+                                )
+                            if len(buf) + len(chunk) > member_cap:
+                                if member_cap == remaining and remaining < _ZIP_FW_MEMBER_CAP:
+                                    raise ExtractionError(
+                                        f"Extraction exceeded maximum extracted size limit ({budget.max_bytes} bytes)."
+                                    )
+                                warnings.append(
+                                    f"Skipped oversized ZIP firmware member '{Path(info.filename).name}' "
+                                    f"(exceeded {_ZIP_FW_MEMBER_CAP} byte cap)."
+                                )
+                                skipped_member = True
+                                break
+                            buf.extend(chunk)
+                            total_read = new_total_read
+                except ExtractionError:
+                    raise
+                except NotImplementedError:
+                    warnings.append(
+                        f"Skipped member '{Path(info.filename).name}' (unsupported ZIP compression method)."
+                    )
+                    continue
+                except RuntimeError as exc:
+                    if "encrypted" in str(exc).lower() or "password" in str(exc).lower():
+                        encrypted_count += 1
+                        continue
+                    warnings.append(
+                        f"Skipped member '{Path(info.filename).name}' ({type(exc).__name__})."
+                    )
+                    continue
+                except (zipfile.BadZipFile, zlib.error, EOFError, ValueError) as exc:
+                    warnings.append(
+                        f"Skipped corrupted member '{Path(info.filename).name}' ({type(exc).__name__})."
+                    )
+                    continue
+
+                if skipped_member:
+                    del buf
+                    continue
+
+                payload = bytes(buf)
+                del buf
+
+                member_idx += 1
+                sub_count = 0
+                if len(payload) >= 64:
+                    sub_dest = dest_root / f"fw_member_{member_idx}"
+                    try:
+                        sub_count = scanner_fn(payload, sub_dest, budget, filesystems, depth=1)
+                    except OSError as exc:
+                        shutil.rmtree(sub_dest, ignore_errors=True)
+                        if exc.errno == errno.ENOSPC:
+                            hit_enospc = True
+                            warnings.append(
+                                "Reached temporary disk space headroom; scanned extracted files."
+                            )
+                            del payload
+                            break
+                        raise
+                    if sub_count > 0:
+                        extracted += sub_count
+                        # Unpack-first: do NOT duplicate raw container/filesystem blobs on /tmp.
+                        del payload
+                        continue
+                    shutil.rmtree(sub_dest, ignore_errors=True)
+
+                # Non-filesystem member (manifest/config/raw binary): respect /tmp free headroom.
+                try:
+                    free_space = shutil.disk_usage(dest_root).free
+                except OSError:
+                    free_space = _ZIP_FW_LOW_DISK_THRESHOLD
+
+                if (
+                    free_space < _ZIP_FW_LOW_DISK_THRESHOLD
+                    and len(payload) > _ZIP_FW_LOW_DISK_SKIP_BYTES
+                ):
+                    warnings.append(
+                        f"Skipped opaque non-filesystem blob '{Path(info.filename).name}' "
+                        f"({len(payload)} bytes) to preserve temporary disk headroom."
+                    )
+                    del payload
+                    continue
+                if free_space - len(payload) < _ZIP_FW_FREE_HEADROOM_BYTES:
+                    warnings.append(
+                        "Reached temporary disk space headroom; scanned extracted files."
+                    )
+                    hit_enospc = True
+                    del payload
+                    break
+
+                try:
+                    if _safe_write_file(dest_root, info.filename, payload, budget):
+                        extracted += 1
+                except OSError as exc:
+                    if exc.errno == errno.ENOSPC:
+                        hit_enospc = True
+                        warnings.append(
+                            "Reached temporary disk space headroom; scanned extracted files."
+                        )
+                        del payload
+                        break
+                    raise
+                del payload
+    except ExtractionError:
+        raise
+    except OSError as exc:
+        if exc.errno == errno.ENOSPC:
+            if extracted > 0:
+                warnings.append(
+                    "Reached temporary disk space headroom; scanned extracted files."
+                )
+                return extracted, False
+            raise ExtractionError(
+                "Insufficient temporary disk space during firmware extraction."
+            ) from exc
+        if extracted == 0:
+            return 0, True
+        return extracted, False
+    except (zipfile.BadZipFile, NotImplementedError, zlib.error, EOFError, ValueError):
+        return extracted, (extracted == 0)
+
+    if regular_count > 0 and encrypted_count == regular_count and extracted == 0:
+        raise UnsupportedFirmwareError(encrypted_msg)
+    if hit_enospc and extracted == 0:
+        raise ExtractionError("Insufficient temporary disk space during firmware extraction.")
+    return extracted, False
+
+
 def _extract_dh_zip_bounded(
     data: bytes,
     dest_root: Path,
@@ -2240,44 +2544,16 @@ def _extract_dh_zip_bounded(
     if not data.startswith(_DAHUA_DH_ZIP_MAGIC):
         return 0
     patched = b"PK" + data[2:]
-    extracted = 0
-    member_idx = 0
-    try:
-        with zipfile.ZipFile(io.BytesIO(patched), mode="r") as zf:
-            dest_root.mkdir(parents=True, exist_ok=True)
-            for info in zf.infolist():
-                if info.is_dir():
-                    continue
-                unix_mode = info.external_attr >> 16
-                if stat.S_ISLNK(unix_mode):
-                    continue
-                if safe_join_within(dest_root, info.filename) is None:
-                    continue
-                cap = min(budget.remaining_bytes(), 256 * 1024 * 1024)
-                if cap <= 0:
-                    raise ExtractionError(
-                        f"Extraction exceeded maximum extracted size limit ({budget.max_bytes} bytes)."
-                    )
-                with zf.open(info, "r") as member_fh:
-                    payload = member_fh.read(cap + 1)
-                if len(payload) > cap:
-                    raise ExtractionError(
-                        f"Extraction exceeded maximum extracted size limit ({budget.max_bytes} bytes)."
-                    )
-                if _safe_write_file(dest_root, info.filename, payload, budget):
-                    extracted += 1
-                    member_idx += 1
-                    if len(payload) >= 64:
-                        sub_dest = dest_root / f"dh_member_{member_idx}"
-                        sub_count = scanner_fn(payload, sub_dest, budget, filesystems, depth=1)
-                        if sub_count > 0:
-                            extracted += sub_count
-                        else:
-                            shutil.rmtree(sub_dest, ignore_errors=True)
-    except ExtractionError:
-        raise
-    except (zipfile.BadZipFile, RuntimeError, OSError, ValueError):
-        return extracted
+    warnings: list[str] = []
+    extracted, _had_err = _extract_zip_firmware_stream_bounded(
+        io.BytesIO(patched),
+        len(data),
+        dest_root,
+        budget,
+        scanner_fn,
+        filesystems,
+        warnings,
+    )
     return extracted
 
 
@@ -2322,7 +2598,6 @@ class PythonStaticExtractor:
         settings: Settings,
     ) -> ExtractionResult:
         output_dir.mkdir(parents=True, exist_ok=True)
-        data = firmware_path.read_bytes()
         budget = SafeWriteBudget(
             max_bytes=settings.max_extracted_bytes,
             max_files=settings.max_extracted_files,
@@ -2332,75 +2607,117 @@ class PythonStaticExtractor:
             "Extraction ran via pure-Python static extractor (Docker/binwalk unavailable)."
         ]
 
-        # Handle top-level gzip-compressed firmware images (.img.gz, .bin.gz, .tar.gz, .gz)
-        if data.startswith(b"\x1f\x8b"):
-            max_out = min(_MAX_DECOMPRESSED_STREAM_BYTES, budget.remaining_bytes())
-            decompressed = _decompress_gzip_bounded(data, max_out)
-            if decompressed:
-                if decompressed.startswith(_SHRS_MAGIC):
-                    shrs_cap = min(max(_MAX_DECOMPRESSED_STREAM_BYTES, 64 * 1024 * 1024), budget.remaining_bytes())
-                    unwrapped = _unwrap_dlink_shrs(decompressed, shrs_cap)
-                    if unwrapped:
-                        decompressed = unwrapped
-                        filesystems.append("dlink_shrs@0x0")
+        file_size = firmware_path.stat().st_size
+        with open(firmware_path, "rb") as probe_fh:
+            head = probe_fh.read(64)
+
+        is_dh_zip = head.startswith(_DAHUA_DH_ZIP_MAGIC)
+        is_dav_pk_zip = firmware_path.name.lower().endswith(".dav") and head.startswith(b"PK\x03\x04")
+
+        # Stream-extract Dahua DH-patched ZIP and PK-ZIP .dav containers without reading the
+        # full file into RAM or duplicating raw partition blobs on /tmp.
+        if is_dh_zip or is_dav_pk_zip:
+            zip_dest = output_dir / ("dahua_dh_root" if is_dh_zip else "dav_zip_root")
+            with open(firmware_path, "rb") as raw_fh:
+                stream = io.BufferedReader(_PatchedHeaderFile(raw_fh)) if is_dh_zip else raw_fh
+                zip_count, had_zip_err = _extract_zip_firmware_stream_bounded(
+                    stream,
+                    file_size,
+                    zip_dest,
+                    budget,
+                    self._scan_blob,
+                    filesystems,
+                    warnings,
+                )
+            if zip_count > 0:
+                fs_label = "dahua_dh_zip@0x0" if is_dh_zip else "dav_zip@0x0"
+                filesystems.insert(0, fs_label)
+                warnings.append(
+                    "Unpacked Dahua DH-patched ZIP (.dav) firmware container statically."
+                    if is_dh_zip
+                    else "Unpacked ZIP-formatted (.dav) firmware container statically."
+                )
+                sanitize_extracted_tree(output_dir)
+                return ExtractionResult(
+                    engine=self.name,
+                    extracted_dir=output_dir,
+                    isolation_mode="unisolated_python_static",
+                    filesystems_detected=filesystems,
+                    warnings=warnings,
+                )
+            shutil.rmtree(zip_dest, ignore_errors=True)
+            # Fall back to scanning embedded filesystems if non-standard ZIP wrapper failed.
+            if had_zip_err and file_size > 0:
+                if file_size <= 350 * 1024 * 1024:
+                    data = firmware_path.read_bytes()
+                    self._scan_blob(data, output_dir, budget, filesystems, depth=0)
+                else:
+                    with open(firmware_path, "rb") as mm_fh:
+                        with mmap.mmap(mm_fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+                            self._scan_blob(mm, output_dir, budget, filesystems, depth=0)
+                    data = head
+            else:
+                data = firmware_path.read_bytes() if file_size <= 350 * 1024 * 1024 else head
+                if file_size <= 350 * 1024 * 1024:
+                    self._scan_blob(data, output_dir, budget, filesystems, depth=0)
+        else:
+            data = firmware_path.read_bytes()
+            # Handle top-level gzip-compressed firmware images (.img.gz, .bin.gz, .tar.gz, .gz)
+            if data.startswith(b"\x1f\x8b"):
+                max_out = min(_MAX_DECOMPRESSED_STREAM_BYTES, budget.remaining_bytes())
+                decompressed = _decompress_gzip_bounded(data, max_out)
+                if decompressed:
+                    if decompressed.startswith(_SHRS_MAGIC):
+                        shrs_cap = min(max(_MAX_DECOMPRESSED_STREAM_BYTES, 64 * 1024 * 1024), budget.remaining_bytes())
+                        unwrapped = _unwrap_dlink_shrs(decompressed, shrs_cap)
+                        if unwrapped:
+                            decompressed = unwrapped
+                            filesystems.append("dlink_shrs@0x0")
+                            warnings.append(
+                                "Unpacked D-Link SHRS firmware container statically before filesystem extraction."
+                            )
+                    gz_dest = output_dir / "gzip_root"
+                    gz_count = self._scan_blob(decompressed, gz_dest, budget, filesystems, depth=0)
+                    if gz_count == 0:
+                        gz_count = _extract_tar_bytes(decompressed, gz_dest, budget)
+                        if gz_count > 0:
+                            filesystems.append("gzip+tar@0x0")
+                    if gz_count == 0:
+                        shutil.rmtree(gz_dest, ignore_errors=True)
+                        self._scan_blob(data, output_dir, budget, filesystems, depth=0)
+                else:
+                    self._scan_blob(data, output_dir, budget, filesystems, depth=0)
+            elif _is_hikvision_xor_dav(data):
+                decode_cap = min(_MAX_DECOMPRESSED_STREAM_BYTES, len(data), budget.remaining_bytes())
+                decoded = _xor_repeat(data[:decode_cap], _HIKVISION_XOR_KEY)
+                hik_dest = output_dir / "hikvision_dav_root"
+                hik_count = self._scan_blob(decoded, hik_dest, budget, filesystems, depth=0)
+                if hik_count == 0:
+                    shutil.rmtree(hik_dest, ignore_errors=True)
+                    hik_count = self._scan_blob(data, output_dir, budget, filesystems, depth=0)
+                if hik_count > 0:
+                    filesystems.insert(0, "hikvision_dav@0x0")
+                    warnings.append(
+                        "Decoded Hikvision XOR-obfuscated .dav header statically before extraction."
+                    )
+            elif data.startswith(_SHRS_MAGIC):
+                max_out = min(max(_MAX_DECOMPRESSED_STREAM_BYTES, 64 * 1024 * 1024), budget.remaining_bytes())
+                unwrapped = _unwrap_dlink_shrs(data, max_out)
+                if unwrapped:
+                    shrs_dest = output_dir / "shrs_root"
+                    shrs_count = self._scan_blob(unwrapped, shrs_dest, budget, filesystems, depth=0)
+                    if shrs_count > 0:
+                        filesystems.insert(0, "dlink_shrs@0x0")
                         warnings.append(
                             "Unpacked D-Link SHRS firmware container statically before filesystem extraction."
                         )
-                gz_dest = output_dir / "gzip_root"
-                gz_count = self._scan_blob(decompressed, gz_dest, budget, filesystems, depth=0)
-                if gz_count == 0:
-                    gz_count = _extract_tar_bytes(decompressed, gz_dest, budget)
-                    if gz_count > 0:
-                        filesystems.append("gzip+tar@0x0")
-                if gz_count == 0:
-                    shutil.rmtree(gz_dest, ignore_errors=True)
-                    self._scan_blob(data, output_dir, budget, filesystems, depth=0)
-            else:
-                self._scan_blob(data, output_dir, budget, filesystems, depth=0)
-        elif data.startswith(_DAHUA_DH_ZIP_MAGIC):
-            dh_dest = output_dir / "dahua_dh_root"
-            dh_count = _extract_dh_zip_bounded(
-                data, dh_dest, budget, self._scan_blob, filesystems
-            )
-            if dh_count > 0:
-                filesystems.insert(0, "dahua_dh_zip@0x0")
-                warnings.append(
-                    "Unpacked Dahua DH-patched ZIP (.dav) firmware container statically."
-                )
-            else:
-                shutil.rmtree(dh_dest, ignore_errors=True)
-                self._scan_blob(data, output_dir, budget, filesystems, depth=0)
-        elif _is_hikvision_xor_dav(data):
-            decode_cap = min(_MAX_DECOMPRESSED_STREAM_BYTES, len(data), budget.remaining_bytes())
-            decoded = _xor_repeat(data[:decode_cap], _HIKVISION_XOR_KEY)
-            hik_dest = output_dir / "hikvision_dav_root"
-            hik_count = self._scan_blob(decoded, hik_dest, budget, filesystems, depth=0)
-            if hik_count == 0:
-                shutil.rmtree(hik_dest, ignore_errors=True)
-                hik_count = self._scan_blob(data, output_dir, budget, filesystems, depth=0)
-            if hik_count > 0:
-                filesystems.insert(0, "hikvision_dav@0x0")
-                warnings.append(
-                    "Decoded Hikvision XOR-obfuscated .dav header statically before extraction."
-                )
-        elif data.startswith(_SHRS_MAGIC):
-            max_out = min(max(_MAX_DECOMPRESSED_STREAM_BYTES, 64 * 1024 * 1024), budget.remaining_bytes())
-            unwrapped = _unwrap_dlink_shrs(data, max_out)
-            if unwrapped:
-                shrs_dest = output_dir / "shrs_root"
-                shrs_count = self._scan_blob(unwrapped, shrs_dest, budget, filesystems, depth=0)
-                if shrs_count > 0:
-                    filesystems.insert(0, "dlink_shrs@0x0")
-                    warnings.append(
-                        "Unpacked D-Link SHRS firmware container statically before filesystem extraction."
-                    )
+                    else:
+                        shutil.rmtree(shrs_dest, ignore_errors=True)
+                        self._scan_blob(data, output_dir, budget, filesystems, depth=0)
                 else:
-                    shutil.rmtree(shrs_dest, ignore_errors=True)
                     self._scan_blob(data, output_dir, budget, filesystems, depth=0)
             else:
                 self._scan_blob(data, output_dir, budget, filesystems, depth=0)
-        else:
-            self._scan_blob(data, output_dir, budget, filesystems, depth=0)
 
         sanitize_extracted_tree(output_dir)
 

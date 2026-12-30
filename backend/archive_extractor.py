@@ -15,6 +15,7 @@ Security invariant:
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import io
 import json
@@ -395,6 +396,16 @@ def detect_upload_signature(file_path: Path, filename: str) -> UploadSignatureRe
                 requires_docker_archive_preprocessing=False,
             )
 
+    # .dav files starting with standard ZIP magic (PK\x03\x04) are vendor firmware
+    # containers (e.g., Dahua/OEM multi-partition images); route directly to the
+    # streaming firmware extractor so large containers never double-buffer on /tmp.
+    if low_name.endswith(".dav") and resolved_magic == "zip":
+        return UploadSignatureResult(
+            detected_format="dav_zip_firmware",
+            is_archive=False,
+            requires_docker_archive_preprocessing=False,
+        )
+
     # Even if filename is .bin or .img, detect disguised archives by magic bytes so they
     # cannot bypass isolated archive preprocessing.
     if resolved_magic in SUPPORTED_ARCHIVE_FORMATS:
@@ -709,7 +720,20 @@ class _BoundedFileSink:
             take = 4096 - len(self._head)
             self._head.extend(s[:take])
 
-        self._fh.write(s)
+        try:
+            self._fh.write(s)
+        except OSError as exc:
+            self.abort()
+            if exc.errno == errno.ENOSPC:
+                raise ArchiveError(
+                    "insufficient_temp_space",
+                    "Archive extraction ran out of temporary disk space on the server. "
+                    "Upload the inner firmware image directly or use a smaller archive.",
+                ) from exc
+            raise ArchiveError(
+                "extraction_io_error",
+                f"I/O error while writing extracted archive entry ({exc.strerror or type(exc).__name__}).",
+            ) from exc
         self._file_bytes = new_file_total
         self._writer.total_bytes_written = new_cum_total
         return n
@@ -757,6 +781,18 @@ class _BoundedFileSink:
                     "nested_archive_rejected",
                     f"Nested archive rejected unconditionally (recursive archive unpacking is not implemented): {self._rel_path[:120]}",
                 )
+        except OSError as exc:
+            self._target.unlink(missing_ok=True)
+            if exc.errno == errno.ENOSPC:
+                raise ArchiveError(
+                    "insufficient_temp_space",
+                    "Archive extraction ran out of temporary disk space on the server. "
+                    "Upload the inner firmware image directly or use a smaller archive.",
+                ) from exc
+            raise ArchiveError(
+                "extraction_io_error",
+                f"I/O error while writing extracted archive entry ({exc.strerror or type(exc).__name__}).",
+            ) from exc
         except Exception:
             self._target.unlink(missing_ok=True)
             raise
@@ -971,6 +1007,11 @@ class ZipArchiveHandler(BaseArchiveHandler):
                             writer.write_stream(norm_path, member_fh)
                     except ArchiveError:
                         raise
+                    except NotImplementedError as exc:
+                        raise ArchiveFeatureUnsupportedError(
+                            "unsupported_compression",
+                            "ZIP archive uses an unsupported compression method.",
+                        ) from exc
                     except RuntimeError as exc:
                         if "encrypted" in str(exc).lower() or "password" in str(exc).lower():
                             raise ArchiveFeatureUnsupportedError(
@@ -984,7 +1025,19 @@ class ZipArchiveHandler(BaseArchiveHandler):
                 return valid_entries
         except ArchiveError:
             raise
-        except (zipfile.BadZipFile, zlib.error, EOFError, OSError, ValueError) as exc:
+        except OSError as exc:
+            if exc.errno == errno.ENOSPC:
+                raise ArchiveError(
+                    "insufficient_temp_space",
+                    "Archive extraction ran out of temporary disk space on the server. "
+                    "Upload the inner firmware image directly or use a smaller archive.",
+                ) from exc
+            detail = exc.strerror or type(exc).__name__
+            raise ArchiveFormatError(
+                "corrupted_archive",
+                f"Corrupted or malformed ZIP archive: {detail}",
+            ) from exc
+        except (zipfile.BadZipFile, zlib.error, EOFError, ValueError) as exc:
             raise ArchiveFormatError(
                 "corrupted_archive",
                 f"Corrupted or malformed ZIP archive: {type(exc).__name__}",
@@ -1146,7 +1199,19 @@ class TarGzArchiveHandler(BaseArchiveHandler):
                         valid_entries.append(norm_entry)
         except ArchiveError:
             raise
-        except (tarfile.TarError, zlib.error, EOFError, OSError) as exc:
+        except OSError as exc:
+            if exc.errno == errno.ENOSPC:
+                raise ArchiveError(
+                    "insufficient_temp_space",
+                    "Archive extraction ran out of temporary disk space on the server. "
+                    "Upload the inner firmware image directly or use a smaller archive.",
+                ) from exc
+            detail = exc.strerror or type(exc).__name__
+            raise ArchiveFormatError(
+                "corrupted_archive",
+                f"Corrupted or malformed TAR.GZ archive: {detail}",
+            ) from exc
+        except (tarfile.TarError, zlib.error, EOFError) as exc:
             raise ArchiveFormatError(
                 "corrupted_archive",
                 f"Corrupted or malformed TAR.GZ archive: {type(exc).__name__}",
@@ -1266,6 +1331,18 @@ class SevenZipArchiveHandler(BaseArchiveHandler):
                 return valid_entries
         except ArchiveError:
             raise
+        except OSError as exc:
+            if exc.errno == errno.ENOSPC:
+                raise ArchiveError(
+                    "insufficient_temp_space",
+                    "Archive extraction ran out of temporary disk space on the server. "
+                    "Upload the inner firmware image directly or use a smaller archive.",
+                ) from exc
+            detail = exc.strerror or type(exc).__name__
+            raise ArchiveFormatError(
+                "corrupted_archive",
+                f"Corrupted or malformed 7z archive: {detail}",
+            ) from exc
         except Exception as exc:
             if type(exc).__name__ == "PasswordRequired":
                 raise ArchiveFeatureUnsupportedError(
@@ -1377,7 +1454,19 @@ class RarArchiveHandler(BaseArchiveHandler):
                 "archive_backend_unavailable",
                 "Compatible RAR extraction backend (bsdtar/unar/unrar) is not available.",
             ) from exc
-        except (rarfile.BadRarFile, rarfile.Error, OSError) as exc:
+        except OSError as exc:
+            if exc.errno == errno.ENOSPC:
+                raise ArchiveError(
+                    "insufficient_temp_space",
+                    "Archive extraction ran out of temporary disk space on the server. "
+                    "Upload the inner firmware image directly or use a smaller archive.",
+                ) from exc
+            detail = exc.strerror or type(exc).__name__
+            raise ArchiveFormatError(
+                "corrupted_archive",
+                f"Corrupted or malformed RAR archive: {detail}",
+            ) from exc
+        except (rarfile.BadRarFile, rarfile.Error) as exc:
             raise ArchiveFormatError(
                 "corrupted_archive",
                 f"Corrupted or malformed RAR archive: {type(exc).__name__}",
@@ -1441,7 +1530,19 @@ class RarArchiveHandler(BaseArchiveHandler):
                 "archive_backend_unavailable",
                 "Compatible RAR extraction backend (bsdtar/unar/unrar) is not available.",
             ) from exc
-        except (rarfile.BadRarFile, rarfile.Error, OSError) as exc:
+        except OSError as exc:
+            if exc.errno == errno.ENOSPC:
+                raise ArchiveError(
+                    "insufficient_temp_space",
+                    "Archive extraction ran out of temporary disk space on the server. "
+                    "Upload the inner firmware image directly or use a smaller archive.",
+                ) from exc
+            detail = exc.strerror or type(exc).__name__
+            raise ArchiveFormatError(
+                "corrupted_archive",
+                f"Corrupted or malformed RAR archive: {detail}",
+            ) from exc
+        except (rarfile.BadRarFile, rarfile.Error) as exc:
             raise ArchiveFormatError(
                 "corrupted_archive",
                 f"Corrupted or malformed RAR archive: {type(exc).__name__}",
