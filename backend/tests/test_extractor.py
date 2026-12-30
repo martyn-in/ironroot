@@ -545,7 +545,7 @@ def test_docker_command_isolation_flags(tmp_path: Path) -> None:
     assert "--security-opt=no-new-privileges:true" in cmd
     assert "--read-only" in cmd
     assert "--ulimit" in cmd
-    assert "fsize=536870912:536870912" in cmd
+    assert "fsize=1073741824:1073741824" in cmd
     assert "nofile=1024:1024" in cmd
     assert f"{fw.parent.resolve()}:/input:ro" in cmd
     assert f"{out_dir.resolve()}:/output:rw" in cmd

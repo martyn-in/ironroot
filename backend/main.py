@@ -49,7 +49,7 @@ except ImportError:
 
 _UPLOAD_CHUNK_SIZE = 1024 * 1024  # 1 MiB
 _MAX_PART_BYTES = 4 * 1024 * 1024  # 4 MiB (below Vercel's 4.5 MB request body limit)
-_MAX_PARTS = 256
+_MAX_PARTS = 512
 _MAX_DEVICE_INFO_LEN = 200
 _UPLOAD_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 _CANDIDATE_ID_RE = re.compile(r"^[0-9a-f]{16,32}$")
@@ -65,6 +65,24 @@ class CompleteUploadRequest(BaseModel):
     filename: str
     total_parts: int = Field(ge=1, le=_MAX_PARTS)
     device_info: Optional[str] = Field(default=None, max_length=_MAX_DEVICE_INFO_LEN)
+
+
+def _prune_ephemeral_tmp_on_vercel(settings, keep_scan_id: Optional[str] = None) -> None:
+    """Reclaim ephemeral /tmp space on warm Vercel instances before storing a new upload."""
+    if os.getenv("VERCEL") != "1":
+        return
+    if settings.uploads_dir.exists():
+        for child in settings.uploads_dir.iterdir():
+            if child.name in {"_chunks", keep_scan_id}:
+                continue
+            if child.is_dir():
+                shutil.rmtree(child, ignore_errors=True)
+    if settings.extracted_dir.exists():
+        for child in settings.extracted_dir.iterdir():
+            if child.name == keep_scan_id:
+                continue
+            if child.is_dir():
+                shutil.rmtree(child, ignore_errors=True)
 
 
 def _use_blob_staging() -> bool:
@@ -211,6 +229,7 @@ async def complete_firmware_upload(
     max_bytes = _max_bytes_for_upload(safe_name, settings)
 
     scan_id = uuid.uuid4().hex
+    _prune_ephemeral_tmp_on_vercel(settings, keep_scan_id=scan_id)
     dest_dir = settings.uploads_dir / scan_id
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest_path = dest_dir / safe_name
@@ -224,7 +243,7 @@ async def complete_firmware_upload(
     try:
         with open(dest_path, "wb") as out_fh:
             if use_blob:
-                batch_size = 4
+                batch_size = 6
                 for start in range(0, len(part_paths), batch_size):
                     batch = part_paths[start : start + batch_size]
                     try:
@@ -242,7 +261,10 @@ async def complete_firmware_upload(
                         if total_size > max_bytes:
                             raise HTTPException(
                                 status_code=413,
-                                detail=f"Uploaded file exceeds maximum allowed size ({max_bytes} bytes).",
+                                detail=(
+                                    f"Uploaded file exceeds maximum allowed size "
+                                    f"({max_bytes // (1024 * 1024)} MB / {max_bytes} bytes)."
+                                ),
                             )
                         sha256.update(chunk)
                         out_fh.write(chunk)
@@ -256,7 +278,10 @@ async def complete_firmware_upload(
                     if total_size > max_bytes:
                         raise HTTPException(
                             status_code=413,
-                            detail=f"Uploaded file exceeds maximum allowed size ({max_bytes} bytes).",
+                            detail=(
+                                f"Uploaded file exceeds maximum allowed size "
+                                f"({max_bytes // (1024 * 1024)} MB / {max_bytes} bytes)."
+                            ),
                         )
                     sha256.update(chunk)
                     out_fh.write(chunk)
@@ -304,6 +329,7 @@ async def create_firmware_scan(
     max_bytes = _max_bytes_for_upload(safe_name, settings)
 
     scan_id = uuid.uuid4().hex
+    _prune_ephemeral_tmp_on_vercel(settings, keep_scan_id=scan_id)
     dest_dir = settings.uploads_dir / scan_id
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest_path = dest_dir / safe_name
@@ -321,7 +347,10 @@ async def create_firmware_scan(
                 if total_size > max_bytes:
                     raise HTTPException(
                         status_code=413,
-                        detail=f"Uploaded file exceeds maximum allowed size ({max_bytes} bytes).",
+                        detail=(
+                            f"Uploaded file exceeds maximum allowed size "
+                            f"({max_bytes // (1024 * 1024)} MB / {max_bytes} bytes)."
+                        ),
                     )
                 sha256.update(chunk)
                 out_fh.write(chunk)

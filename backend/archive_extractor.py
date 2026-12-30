@@ -1715,7 +1715,7 @@ class DockerArchivePreprocessor:
         settings: Settings,
     ) -> list[str]:
         limits = settings.archive_limits
-        fsize_limit = max(limits.max_single_file_size_bytes, 64 * 1024 * 1024)
+        fsize_limit = max(limits.max_single_file_size_bytes, 1024 * 1024 * 1024)
         return [
             "docker",
             "run",
@@ -1727,7 +1727,7 @@ class DockerArchivePreprocessor:
             "--security-opt=no-new-privileges:true",
             "--read-only",
             "--tmpfs",
-            "/tmp:rw,noexec,nosuid,size=256m",
+            "/tmp:rw,noexec,nosuid,size=512m",
             "--pids-limit=256",
             "--memory=1g",
             "--cpus=2",

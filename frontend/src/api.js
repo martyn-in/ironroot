@@ -1,6 +1,6 @@
 const DIRECT_UPLOAD_LIMIT = 3.5 * 1024 * 1024; // stay safely under Vercel's 4.5 MB body cap
 const CHUNK_SIZE = 3 * 1024 * 1024; // 3 MiB raw binary chunks
-const UPLOAD_CONCURRENCY = 3;
+const UPLOAD_CONCURRENCY = 4;
 
 function createUploadId() {
   const bytes = new Uint8Array(16);

@@ -58,7 +58,7 @@ def _env_float(name: str, default: float, *, minimum: float = 1.0) -> float:
 class ArchiveLimits:
     """Configurable security limits enforced during archive preprocessing."""
 
-    max_archive_size_bytes: int = 256 * _MB
+    max_archive_size_bytes: int = 512 * _MB
     max_extracted_bytes: int = 1024 * _MB
     max_single_file_size_bytes: int = 512 * _MB
     max_archive_files: int = 10_000
@@ -93,7 +93,7 @@ class Settings:
 def get_archive_limits() -> ArchiveLimits:
     """Load archive preprocessing security limits from environment variables."""
     return ArchiveLimits(
-        max_archive_size_bytes=_env_int("IRONROOT_MAX_ARCHIVE_SIZE_MB", 256) * _MB,
+        max_archive_size_bytes=_env_int("IRONROOT_MAX_ARCHIVE_SIZE_MB", 512) * _MB,
         max_extracted_bytes=_env_int("IRONROOT_MAX_EXTRACTED_SIZE_MB", 1024) * _MB,
         max_single_file_size_bytes=_env_int("IRONROOT_MAX_SINGLE_FILE_SIZE_MB", 512) * _MB,
         max_archive_files=_env_int("IRONROOT_MAX_ARCHIVE_FILES", 10_000),

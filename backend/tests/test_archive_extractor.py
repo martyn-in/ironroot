@@ -1258,3 +1258,22 @@ def test_pipeline_reproducibility_deterministic(tmp_path: Path) -> None:
 
     assert len(snapshots[0]) > 0
     assert snapshots[0] == snapshots[1]
+
+
+def test_large_280mb_upload_limits_supported() -> None:
+    """Default upload and archive limits must accept 280 MB (up to 512 MB) files."""
+    from backend.config import get_archive_limits, get_settings
+    from backend.main import _MAX_PARTS, _max_bytes_for_upload
+
+    limits = get_archive_limits()
+    settings = get_settings()
+    assert limits.max_archive_size_bytes >= 512 * 1024 * 1024
+    assert _MAX_PARTS * 3 * 1024 * 1024 >= 512 * 1024 * 1024
+    for fname in (
+        "router_280mb.zip",
+        "router_280mb.bin",
+        "router_280mb.rar",
+        "router_280mb.7z",
+        "router_280mb.tar.gz",
+    ):
+        assert _max_bytes_for_upload(fname, settings) >= 280 * 1024 * 1024
