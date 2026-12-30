@@ -471,6 +471,11 @@ def run_pipeline(scan_id: str, settings: Optional[Settings] = None) -> None:
 
     except ArchiveFeatureUnsupportedError as exc:
         duration = round(time.monotonic() - t0, 3)
+        stage_msg = (
+            "Encrypted firmware detected (unsupported for static extraction)"
+            if exc.failure_reason == "encrypted_firmware"
+            else "Unsupported archive feature"
+        )
         update_scan(
             cfg.db_path,
             scan_id,
@@ -481,7 +486,7 @@ def run_pipeline(scan_id: str, settings: Optional[Settings] = None) -> None:
             error_message=_sanitize_error_message(exc.message, cfg),
             completed_at=utc_now_iso(),
             duration_seconds=duration,
-            stage_message="Unsupported archive feature",
+            stage_message=stage_msg,
         )
     except ArchiveError as exc:
         duration = round(time.monotonic() - t0, 3)

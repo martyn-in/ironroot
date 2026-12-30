@@ -19,6 +19,7 @@ import errno
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -133,8 +134,11 @@ _TRX_MAGIC = b"HDR0"
 _NETGEAR_CHK_MAGIC = b"\x2a\x23\x24\x5e"
 _SHRS_MAGIC = b"SHRS"
 _DAHUA_DH_ZIP_MAGIC = b"DH\x03\x04"
-_HIKVISION_MAGICS = (b"SWKH", b"HKWS")
+_HIKVISION_MAGICS = (b"SWKH", b"HKWS", b"02KH")
 _HIKVISION_XOR_KEY = bytes.fromhex("bacdbcfed6caddd3bab9a3abbfcbb5be")
+_LOW_DISK_HEADROOM_BYTES = 32 * 1024 * 1024
+_LOW_DISK_RAM_BUFFER_CAP = 320 * 1024 * 1024
+_PLAINTEXT_FS_PROBES = (b"hsqs", b"sqsh", b"070701", b"Compressed ROMFS", b"UBI#")
 _NON_FW_FILE_MAGICS = (
     b"MZ",
     b"%PDF-",
@@ -286,6 +290,61 @@ class ArchiveExtractionResult:
 # ---------------------------------------------------------------------------
 # Magic-Byte & Structural Format Detection
 # ---------------------------------------------------------------------------
+
+
+def _shannon_entropy(buf: bytes) -> float:
+    n = len(buf)
+    if n == 0:
+        return 0.0
+    counts = [0] * 256
+    for b in buf:
+        counts[b] += 1
+    total = float(n)
+    ent = 0.0
+    for c in counts:
+        if c:
+            p = c / total
+            ent -= p * math.log2(p)
+    return ent
+
+
+def _detect_encrypted_archive_member(head_sample: bytes, filename: str) -> Optional[str]:
+    """Identify known encrypted vendor firmware payloads inside an archive from a 64 KiB peek."""
+    if len(head_sample) < 32:
+        return None
+    safe_name = Path(filename.replace("\\", "/")).name[:80]
+    if head_sample.startswith(b"encrpted_img"):
+        return (
+            f"Encrypted vendor firmware detected inside archive ('{safe_name}'). "
+            "IronRoot performs static analysis on unencrypted firmware images and does not "
+            "break vendor encryption."
+        )
+    xor_magic = bytes(b ^ _HIKVISION_XOR_KEY[i] for i, b in enumerate(head_sample[:4]))
+    is_02kh = head_sample.startswith(b"02KH") or xor_magic == b"02KH"
+    if is_02kh:
+        if (
+            len(head_sample) >= 256
+            and _shannon_entropy(head_sample[108:]) >= 7.95
+            and not any(m in head_sample for m in _PLAINTEXT_FS_PROBES)
+        ):
+            return (
+                f"Encrypted Hikvision 02KH (HK20) firmware detected inside archive ('{safe_name}'). "
+                "IronRoot performs static analysis on unencrypted firmware images and does not "
+                "break vendor encryption."
+            )
+        return None
+    if head_sample[:4] in _HIKVISION_MAGICS or xor_magic in _HIKVISION_MAGICS:
+        if (
+            len(head_sample) >= 256
+            and _shannon_entropy(head_sample[108:]) >= 7.95
+            and not any(m in head_sample for m in _PLAINTEXT_FS_PROBES)
+        ):
+            return (
+                f"Encrypted or unsupported Hikvision DAV firmware detected inside archive ('{safe_name}'). "
+                "IronRoot decoded the outer XOR header, but the inner firmware payload is encrypted "
+                "or contains no plaintext filesystem."
+            )
+    return None
 
 
 def _is_valid_tar_header(buf: bytes) -> bool:
@@ -1043,44 +1102,147 @@ class ZipArchiveHandler(BaseArchiveHandler):
         dest_dir: Path,
         limits: ArchiveLimits,
         writer: BoundedArchiveWriter,
+        *,
+        consume_archive_on_low_disk: bool = False,
     ) -> list[ArchiveEntryInfo]:
+        buffered_files: Optional[list[tuple[str, bytes]]] = None
+        buffered_dirs: list[str] = []
+        valid_entries: list[ArchiveEntryInfo] = []
         try:
+            archive_size = archive_path.stat().st_size
             with zipfile.ZipFile(archive_path, "r") as zf:
                 self._check_zip_multipart(zf)
                 raw_entries = self._build_entries(zf)
                 valid_entries = _validate_entries_common(
-                    raw_entries, limits, archive_path.stat().st_size
+                    raw_entries, limits, archive_size
                 )
                 valid_map = {e.raw_name: e.normalized_path for e in valid_entries}
+                total_declared = sum(e.declared_size for e in valid_entries if not e.is_dir)
 
-                for info in zf.infolist():
-                    norm_path = valid_map.get(info.filename)
-                    if norm_path is None:
-                        continue
-                    if info.is_dir():
-                        writer.ensure_dir(norm_path)
-                        continue
-                    try:
-                        with zf.open(info, "r") as member_fh:
-                            writer.write_stream(norm_path, member_fh)
-                    except ArchiveError:
-                        raise
-                    except NotImplementedError as exc:
-                        raise ArchiveFeatureUnsupportedError(
-                            "unsupported_compression",
-                            "ZIP archive uses an unsupported compression method.",
-                        ) from exc
-                    except RuntimeError as exc:
-                        if "encrypted" in str(exc).lower() or "password" in str(exc).lower():
+                try:
+                    free_space = shutil.disk_usage(dest_dir).free
+                except OSError:
+                    free_space = total_declared + _LOW_DISK_HEADROOM_BYTES
+
+                if total_declared + _LOW_DISK_HEADROOM_BYTES > free_space:
+                    # 1. Encrypted firmware fast-check with 0 bytes written to /tmp.
+                    non_dir_infos = [
+                        i for i in zf.infolist() if i.filename in valid_map and not i.is_dir()
+                    ]
+                    encrypted_hits: list[str] = []
+                    for info in non_dir_infos:
+                        try:
+                            with zf.open(info, "r") as probe_fh:
+                                sample = probe_fh.read(65536)
+                        except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, NotImplementedError, ValueError):
+                            sample = b""
+                        hit_msg = _detect_encrypted_archive_member(sample, info.filename)
+                        if hit_msg:
+                            encrypted_hits.append(hit_msg)
+                    if non_dir_infos and len(encrypted_hits) == len(non_dir_infos):
+                        raise ArchiveFeatureUnsupportedError("encrypted_firmware", encrypted_hits[0])
+
+                    # 2. If deleting the outer archive frees enough /tmp space, buffer validated
+                    #    members in RAM, release the archive file, then write to disk.
+                    if (
+                        consume_archive_on_low_disk
+                        and total_declared <= _LOW_DISK_RAM_BUFFER_CAP
+                        and free_space + archive_size >= total_declared + _LOW_DISK_HEADROOM_BYTES
+                    ):
+                        buffered_files = []
+                        cum_bytes = 0
+                        for info in zf.infolist():
+                            norm_path = valid_map.get(info.filename)
+                            if norm_path is None:
+                                continue
+                            if info.is_dir():
+                                buffered_dirs.append(norm_path)
+                                continue
+                            buf = bytearray()
+                            try:
+                                with zf.open(info, "r") as member_fh:
+                                    while True:
+                                        chunk = member_fh.read(_STREAM_CHUNK_SIZE)
+                                        if not chunk:
+                                            break
+                                        if len(buf) + len(chunk) > limits.max_single_file_size_bytes:
+                                            raise ArchiveSecurityError(
+                                                "single_file_size_exceeded",
+                                                f"Extracted file exceeded max single-file size ({limits.max_single_file_size_bytes} bytes).",
+                                            )
+                                        cum_bytes += len(chunk)
+                                        if cum_bytes > limits.max_extracted_bytes:
+                                            raise ArchiveSecurityError(
+                                                "extracted_size_exceeded",
+                                                f"Cumulative extracted bytes exceeded limit ({limits.max_extracted_bytes} bytes).",
+                                            )
+                                        writer.check_compression_ratio(cum_bytes)
+                                        buf.extend(chunk)
+                            except ArchiveError:
+                                raise
+                            except NotImplementedError as exc:
+                                raise ArchiveFeatureUnsupportedError(
+                                    "unsupported_compression",
+                                    "ZIP archive uses an unsupported compression method.",
+                                ) from exc
+                            except RuntimeError as exc:
+                                if "encrypted" in str(exc).lower() or "password" in str(exc).lower():
+                                    raise ArchiveFeatureUnsupportedError(
+                                        "encrypted_archive",
+                                        "Encrypted ZIP archive entries are not supported.",
+                                    ) from exc
+                                raise ArchiveFormatError(
+                                    "corrupted_archive",
+                                    f"Failed to decompress ZIP entry: {type(exc).__name__}",
+                                ) from exc
+                            if _is_nested_archive_sample(norm_path, bytes(buf[:4096])):
+                                raise ArchiveSecurityError(
+                                    "nested_archive_rejected",
+                                    f"Nested archive rejected unconditionally (recursive archive unpacking is not implemented): {norm_path[:120]}",
+                                )
+                            buffered_files.append((norm_path, bytes(buf)))
+                            del buf
+
+                if buffered_files is None:
+                    for info in zf.infolist():
+                        norm_path = valid_map.get(info.filename)
+                        if norm_path is None:
+                            continue
+                        if info.is_dir():
+                            writer.ensure_dir(norm_path)
+                            continue
+                        try:
+                            with zf.open(info, "r") as member_fh:
+                                writer.write_stream(norm_path, member_fh)
+                        except ArchiveError:
+                            raise
+                        except NotImplementedError as exc:
                             raise ArchiveFeatureUnsupportedError(
-                                "encrypted_archive",
-                                "Encrypted ZIP archive entries are not supported.",
+                                "unsupported_compression",
+                                "ZIP archive uses an unsupported compression method.",
                             ) from exc
-                        raise ArchiveFormatError(
-                            "corrupted_archive",
-                            f"Failed to decompress ZIP entry: {type(exc).__name__}",
-                        ) from exc
-                return valid_entries
+                        except RuntimeError as exc:
+                            if "encrypted" in str(exc).lower() or "password" in str(exc).lower():
+                                raise ArchiveFeatureUnsupportedError(
+                                    "encrypted_archive",
+                                    "Encrypted ZIP archive entries are not supported.",
+                                ) from exc
+                            raise ArchiveFormatError(
+                                "corrupted_archive",
+                                f"Failed to decompress ZIP entry: {type(exc).__name__}",
+                            ) from exc
+                    return valid_entries
+
+            # Archive fd is now closed: unlink outer archive to reclaim /tmp space before writing.
+            archive_path.unlink(missing_ok=True)
+            for norm_dir in buffered_dirs:
+                writer.ensure_dir(norm_dir)
+            for idx in range(len(buffered_files)):
+                norm_path, payload = buffered_files[idx]
+                buffered_files[idx] = ("", b"")
+                writer.write_stream(norm_path, io.BytesIO(payload))
+                del payload
+            return valid_entries
         except ArchiveError:
             raise
         except OSError as exc:
@@ -1784,6 +1946,7 @@ def preprocess_archive_in_process(
     *,
     detected_format: Optional[str] = None,
     isolation_mode: str = "docker_isolated",
+    consume_archive_on_low_disk: bool = False,
 ) -> ArchiveExtractionResult:
     """Run archive detection, bounded extraction, sanitization, and firmware discovery."""
     t0 = time.monotonic()
@@ -1818,7 +1981,16 @@ def preprocess_archive_in_process(
     )
 
     try:
-        handler.extract_bounded(archive_path, files_dir, limits, writer)
+        if isinstance(handler, ZipArchiveHandler):
+            handler.extract_bounded(
+                archive_path,
+                files_dir,
+                limits,
+                writer,
+                consume_archive_on_low_disk=consume_archive_on_low_disk,
+            )
+        else:
+            handler.extract_bounded(archive_path, files_dir, limits, writer)
         sanitize_extracted_tree(files_dir)
         candidates = discover_firmware_candidates(files_dir, limits)
     except Exception:
@@ -1910,6 +2082,7 @@ class DockerArchivePreprocessor:
         settings: Settings,
         *,
         detected_format: Optional[str] = None,
+        consume_archive_on_low_disk: bool = True,
     ) -> ArchiveExtractionResult:
         """Fail-closed archive preprocessing unless explicit archive fallback is opted in."""
         if not DockerBinwalkExtractor.is_available(settings.docker_image):
@@ -1920,6 +2093,7 @@ class DockerArchivePreprocessor:
                     settings.archive_limits,
                     detected_format=detected_format,
                     isolation_mode="unisolated_python_archive_fallback",
+                    consume_archive_on_low_disk=consume_archive_on_low_disk,
                 )
                 res.warnings.append(
                     "Docker unavailable; ran bounded pure-Python archive fallback "

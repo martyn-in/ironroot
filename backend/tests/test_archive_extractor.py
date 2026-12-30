@@ -1814,3 +1814,140 @@ def test_dhav_video_dav_reports_unsupported_video_message(tmp_path: Path) -> Non
     assert "DHAV" in str(exc_info.value)
     assert "video recording" in str(exc_info.value).lower()
 
+
+def test_hikvision_02kh_encrypted_dav_direct_and_in_zip_reports_unsupported(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Hikvision 02KH (HK20) XOR-encrypted digicap.dav reports encrypted/unsupported cleanly."""
+    import os
+    from fastapi.testclient import TestClient
+    from backend.archive_extractor import preprocess_archive_in_process
+    from backend.extractor import _xor_repeat
+    from backend.main import app
+
+    hik_key = bytes.fromhex("bacdbcfed6caddd3bab9a3abbfcbb5be")
+    # Header decodes to b"02KH" + hdr_len=108, followed by high-entropy pseudo-random ciphertext.
+    plain_hdr = b"02KHH&\x00\x00l\x00\x00\x00" + b"\x00" * 96
+    rng = os.urandom(65536)
+    dav_bytes = _xor_repeat(plain_hdr + rng, hik_key)
+    zip_bytes = _make_zip([("digicap.dav", dav_bytes, None, 0)])
+
+    monkeypatch.setenv("IRONROOT_DATA_DIR", str(tmp_path / "data_api"))
+    monkeypatch.setenv("IRONROOT_EXTRACTOR_MODE", "python_static")
+    monkeypatch.setenv("IRONROOT_ALLOW_UNISOLATED_ARCHIVE_FALLBACK", "1")
+    monkeypatch.setenv("IRONROOT_SYNC_PIPELINE", "1")
+
+    with TestClient(app) as client:
+        r_direct = client.post(
+            "/api/scans",
+            files={"file": ("digicap.dav", dav_bytes, "application/octet-stream")},
+        )
+        assert r_direct.status_code == 202, r_direct.text
+        b_direct = r_direct.json()
+        assert b_direct["status"] == "unsupported"
+        assert "02KH" in (b_direct["error_message"] or "")
+        assert "encrypted" in (b_direct["error_message"] or "").lower()
+
+        r_zip = client.post(
+            "/api/scans",
+            files={"file": ("Firmware_V5.5.49.zip", zip_bytes, "application/zip")},
+        )
+        assert r_zip.status_code == 202, r_zip.text
+        b_zip = r_zip.json()
+        assert b_zip["status"] == "unsupported"
+        assert "02KH" in (b_zip["error_message"] or "")
+        assert "encrypted" in (b_zip["error_message"] or "").lower()
+
+    # Candidate discovery on normal disk recognizes 02KH as hikvision_dav.
+    zpath = tmp_path / "normal.zip"
+    zpath.write_bytes(zip_bytes)
+    res = preprocess_archive_in_process(zpath, tmp_path / "stage", ArchiveLimits(), detected_format="zip")
+    assert len(res.candidates) == 1
+    assert res.candidates[0].detected_format == "hikvision_dav"
+
+
+def test_hikvision_02kh_in_zip_low_disk_fast_rejects_without_enospc(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """When /tmp lacks room for extracted 02KH digicap.dav, reject as encrypted_firmware before writing."""
+    import os
+    import shutil
+    from collections import namedtuple
+    from fastapi.testclient import TestClient
+    from backend.archive_extractor import ArchiveFeatureUnsupportedError, preprocess_archive_in_process
+    from backend.extractor import _xor_repeat
+    from backend.main import app
+
+    hik_key = bytes.fromhex("bacdbcfed6caddd3bab9a3abbfcbb5be")
+    dav_bytes = _xor_repeat(b"02KHH&\x00\x00l\x00\x00\x00" + b"\x00" * 96 + os.urandom(65536), hik_key)
+    zip_bytes = _make_zip([("digicap.dav", dav_bytes, None, 0)])
+    zpath = tmp_path / "tight.zip"
+    zpath.write_bytes(zip_bytes)
+
+    Usage = namedtuple("usage", ["total", "used", "free"])
+    monkeypatch.setattr(shutil, "disk_usage", lambda _p: Usage(1024 * 1024, 1024 * 1024 - 1024, 1024))
+
+    stage = tmp_path / "stage_tight"
+    with pytest.raises(ArchiveFeatureUnsupportedError) as exc_info:
+        preprocess_archive_in_process(
+            zpath, stage, ArchiveLimits(), detected_format="zip", consume_archive_on_low_disk=True
+        )
+    assert exc_info.value.failure_reason == "encrypted_firmware"
+    assert "02KH" in exc_info.value.message
+    assert not (stage / "files").exists() or not any((stage / "files").rglob("*"))
+
+    monkeypatch.setenv("IRONROOT_DATA_DIR", str(tmp_path / "data_api"))
+    monkeypatch.setenv("IRONROOT_EXTRACTOR_MODE", "python_static")
+    monkeypatch.setenv("IRONROOT_ALLOW_UNISOLATED_ARCHIVE_FALLBACK", "1")
+    monkeypatch.setenv("IRONROOT_SYNC_PIPELINE", "1")
+    with TestClient(app) as client:
+        resp = client.post(
+            "/api/scans",
+            files={"file": ("Firmware_V5.5.49.zip", zip_bytes, "application/zip")},
+        )
+        assert resp.status_code == 202, resp.text
+        body = resp.json()
+        assert body["status"] == "unsupported"
+        assert body["archive_metadata"]["failure_reason"] == "encrypted_firmware"
+        assert "02KH" in (body["error_message"] or "")
+        assert "disk space" not in (body["error_message"] or "").lower()
+
+
+def test_zip_low_disk_consumes_outer_archive_and_completes(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """When deleting the outer ZIP frees enough /tmp, buffer in RAM, unlink outer ZIP, and finish."""
+    import shutil
+    from collections import namedtuple
+    from backend.archive_extractor import preprocess_archive_in_process
+
+    sqfs = build_squashfs_v4(
+        {
+            "etc/passwd": b"root:x:0:0:root:/root:/bin/sh\n",
+            "etc/cam.conf": b"admin_password=LowDiskSecret1!\n",
+        }
+    )
+    zip_bytes = _make_zip([("firmware.bin", sqfs, None, 0)])
+    zpath = tmp_path / "unencrypted_low_disk.zip"
+    zpath.write_bytes(zip_bytes)
+    zip_size = zpath.stat().st_size
+
+    # Free space is insufficient while the outer ZIP exists, but sufficient once it is unlinked.
+    # _LOW_DISK_HEADROOM_BYTES is 32 MiB; simulate free = 32 MiB + sqfs_len - (zip_size // 2).
+    Usage = namedtuple("usage", ["total", "used", "free"])
+    simulated_free = max(0, (32 * 1024 * 1024) + len(sqfs) - max(1, zip_size // 2))
+    monkeypatch.setattr(shutil, "disk_usage", lambda _p: Usage(512 * 1024 * 1024, 0, simulated_free))
+
+    res = preprocess_archive_in_process(
+        zpath,
+        tmp_path / "stage_ok",
+        ArchiveLimits(),
+        detected_format="zip",
+        consume_archive_on_low_disk=True,
+    )
+    assert not zpath.exists()
+    assert len(res.candidates) == 1
+    assert res.candidates[0].filename == "firmware.bin"
+    assert res.candidates[0].detected_format == "squashfs_v4"
+
+

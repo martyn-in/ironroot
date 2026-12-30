@@ -1627,7 +1627,7 @@ def _sample_shannon_entropy(data: bytes) -> float:
 _SHRS_MAGIC = b"SHRS"
 _DAHUA_DH_ZIP_MAGIC = b"DH\x03\x04"
 _HIKVISION_XOR_KEY = bytes.fromhex("bacdbcfed6caddd3bab9a3abbfcbb5be")
-_HIKVISION_MAGICS = (b"SWKH", b"HKWS")
+_HIKVISION_MAGICS = (b"SWKH", b"HKWS", b"02KH")
 _SHRS_KEYS = (bytes.fromhex("c05fbf1936c99429ce2a0781f08d6ad8"),)
 _SHRS_DEFAULT_IV = bytes.fromhex("67c6697351ff4aec29cdbaabf2fbe346")
 _SHRS_DEFAULT_OFFSETS = (0x6DC, 0x714)
@@ -2240,8 +2240,15 @@ def _xor_repeat(data: bytes, key: bytes) -> bytes:
 
 
 def _is_hikvision_xor_dav(data: bytes) -> bool:
-    """Return True if data starts with a Hikvision XOR-obfuscated SWKH/HKWS header."""
+    """Return True if data starts with a Hikvision XOR-obfuscated SWKH/HKWS/02KH header."""
     return len(data) >= 32 and _xor_repeat(data[:4], _HIKVISION_XOR_KEY) in _HIKVISION_MAGICS
+
+
+def _is_hikvision_02kh_dav(data: bytes) -> bool:
+    """Return True if data starts with a Hikvision 02KH (HK20) header (raw or XOR-obfuscated)."""
+    if len(data) < 32:
+        return False
+    return data.startswith(b"02KH") or _xor_repeat(data[:4], _HIKVISION_XOR_KEY) == b"02KH"
 
 
 _PRIORITY_FW_NAME_TOKENS = (
@@ -2559,6 +2566,13 @@ def _extract_dh_zip_bounded(
 
 def _detect_encrypted_firmware(data: bytes) -> Optional[str]:
     """Identify known encrypted vendor containers or uniformly high-entropy blobs."""
+    if _is_hikvision_02kh_dav(data):
+        return (
+            "Encrypted Hikvision 02KH (HK20) firmware container detected. IronRoot decoded "
+            "the outer XOR header, but the inner firmware payload is vendor-encrypted. "
+            "IronRoot performs static analysis on unencrypted firmware images and does not "
+            "break vendor encryption."
+        )
     if data.startswith(_HIKVISION_MAGICS) or _is_hikvision_xor_dav(data):
         return (
             "Encrypted or unsupported Hikvision DAV firmware container detected. IronRoot decoded "
@@ -2610,6 +2624,20 @@ class PythonStaticExtractor:
         file_size = firmware_path.stat().st_size
         with open(firmware_path, "rb") as probe_fh:
             head = probe_fh.read(64)
+            if _is_hikvision_02kh_dav(head):
+                probe_fh.seek(0)
+                sample = probe_fh.read(65536)
+                if (
+                    len(sample) >= 256
+                    and _sample_shannon_entropy(sample[108:]) >= 7.95
+                    and not any(
+                        m in sample
+                        for m in (b"hsqs", b"sqsh", b"070701", b"Compressed ROMFS", b"UBI#")
+                    )
+                ):
+                    msg = _detect_encrypted_firmware(sample)
+                    if msg:
+                        raise UnsupportedFirmwareError(msg)
 
         is_dh_zip = head.startswith(_DAHUA_DH_ZIP_MAGIC)
         is_dav_pk_zip = firmware_path.name.lower().endswith(".dav") and head.startswith(b"PK\x03\x04")
